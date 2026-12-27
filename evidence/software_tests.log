@@ -1,0 +1,29 @@
+test_comparison_rejects_different_model_sources (__main__.AnalysisTests.test_comparison_rejects_different_model_sources) ... ok
+test_duration_weighted_fractional_year (__main__.AnalysisTests.test_duration_weighted_fractional_year) ... ok
+test_empty_water_plot_uses_absolute_error (__main__.AnalysisTests.test_empty_water_plot_uses_absolute_error) ... ok
+test_analysis_ignores_uncommitted_record (__main__.ArchiveTests.test_analysis_ignores_uncommitted_record) ... ok
+test_analysis_rejects_changed_configuration (__main__.ArchiveTests.test_analysis_rejects_changed_configuration) ... ok
+test_analysis_rejects_historical_record_corruption (__main__.ArchiveTests.test_analysis_rejects_historical_record_corruption) ... ok
+test_commit_restore (__main__.ArchiveTests.test_commit_restore) ... ok
+test_fractional_year_checkpoint_retention (__main__.ArchiveTests.test_fractional_year_checkpoint_retention) ... ok
+test_idempotent_commit (__main__.ArchiveTests.test_idempotent_commit) ... ok
+test_incomplete_ignored (__main__.ArchiveTests.test_incomplete_ignored) ... ok
+test_no_skipped_interval (__main__.ArchiveTests.test_no_skipped_interval) ... ok
+test_reject_corrupt_checkpoint (__main__.ArchiveTests.test_reject_corrupt_checkpoint) ... ok
+test_reject_corrupt_diagnostics (__main__.ArchiveTests.test_reject_corrupt_diagnostics) ... ok
+test_reject_corrupt_record (__main__.ArchiveTests.test_reject_corrupt_record) ... ok
+test_reject_mixed_physics (__main__.ArchiveTests.test_reject_mixed_physics) ... ok
+test_retention_only_generated_checkpoints (__main__.ArchiveTests.test_retention_only_generated_checkpoints) ... ok
+test_scratch_retention_requires_commit (__main__.ArchiveTests.test_scratch_retention_requires_commit) ... ok
+test_bad_steps (__main__.ConfigurationTests.test_bad_steps) ... ok
+test_century (__main__.ConfigurationTests.test_century) ... ok
+test_escape (__main__.ConfigurationTests.test_escape) ... ok
+test_no_cpu_precision_fallback (__main__.ConfigurationTests.test_no_cpu_precision_fallback) ... ok
+test_nonphysical_parameters (__main__.ConfigurationTests.test_nonphysical_parameters) ... ok
+test_parameter_changes_identity (__main__.ConfigurationTests.test_parameter_changes_identity) ... ok
+test_session_is_not_science (__main__.ConfigurationTests.test_session_is_not_science) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 5.446s
+
+OK

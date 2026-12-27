@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "notebook": "03_Coruscant_GPU_Diagnostics.ipynb",
+  "executed_one_based_cells": [
+    2,
+    3,
+    4,
+    5,
+    7,
+    9,
+    11,
+    13
+  ],
+  "model_seconds": 86400.0,
+  "scope": "All diagnostic notebook code cells on actual 86400-second native solver archive; case name redirected to verification case",
+  "century_data": false
+}

@@ -1,0 +1,42 @@
+{
+    "wet_8": {
+        "native_temperature_floor_k": 150,
+        "min_tke_density": -1.4260475396165647e-8,
+        "water_relative_error": -1.4142982242474076e-10,
+        "max_raw_air_temperature_k": 280.1427281451875,
+        "min_total_specific_water": 0.00326577746602352,
+        "dry_air_relative_error": 1.1990258238107141e-15,
+        "max_water_partition_excess": -0.0006862596567576941,
+        "min_raw_air_temperature_k": 216.00885357432668
+    },
+    "frozen_8": {
+        "native_temperature_floor_k": 150,
+        "min_tke_density": -3.773413422533967e-13,
+        "water_relative_error": 1.3266589451037996e-15,
+        "max_raw_air_temperature_k": 269.0347873686392,
+        "min_total_specific_water": 0.0007504897527862875,
+        "dry_air_relative_error": 0,
+        "max_water_partition_excess": -9.788530730104792e-5,
+        "min_raw_air_temperature_k": 194.1560359179316
+    },
+    "frozen_16": {
+        "native_temperature_floor_k": 150,
+        "min_tke_density": -3.7734134225160655e-13,
+        "water_relative_error": 1.3266589451037996e-15,
+        "max_raw_air_temperature_k": 269.03478736862616,
+        "min_total_specific_water": 0.0007504897527979886,
+        "dry_air_relative_error": 0,
+        "max_water_partition_excess": -9.788530730118583e-5,
+        "min_raw_air_temperature_k": 194.15603591895461
+    },
+    "wet_16": {
+        "native_temperature_floor_k": 150,
+        "min_tke_density": -1.4260862682548774e-8,
+        "water_relative_error": -2.507338060941139e-15,
+        "max_raw_air_temperature_k": 280.14272121686685,
+        "min_total_specific_water": 0.0032657774663222903,
+        "dry_air_relative_error": 1.998376373017857e-16,
+        "max_water_partition_excess": -0.0006862596567823063,
+        "min_raw_air_temperature_k": 216.0088535823206
+    }
+}

@@ -1,0 +1,31 @@
+{
+  "scientific_source_digest": "66c23a41d5c62c2954192cf82d482ec585b7981fba504d594fa56dc91fde4fe4",
+  "sample_case_identity": {
+    "fingerprint": "48a1abaa52bef908b700b00bce92dfb7dde0a98032ad644b339a699a79608c76",
+    "model_commit": "352fe9846d309c55ff3183f2fab76a3df2a8c62c",
+    "source_digest": "66c23a41d5c62c2954192cf82d482ec585b7981fba504d594fa56dc91fde4fe4"
+  },
+  "authoring_platform": "Windows x86-64",
+  "native_device": "ClimaComms.CPUMultiThreaded()",
+  "authoring_python_version": "3.12.14",
+  "authoring_python_packages": {
+    "numpy": "2.5.4",
+    "pandas": "3.0.6",
+    "xarray": "2026.9.0",
+    "h5netcdf": "1.8.1",
+    "h5py": "3.16.0",
+    "matplotlib": "3.11.2",
+    "nbformat": "5.11.1"
+  },
+  "gpu_execution_verified": false,
+  "colab_execution_verified": false,
+  "notebook_memory_revision": {
+    "local_regression_tests": 14,
+    "workflow_sha256": "422f39367b5ee958e1616672c78a6722d3ae666444e7f0deb21b49aae94e866f",
+    "native_source_unchanged": true,
+    "colab_profile_gpu_fit_verified": false,
+    "user_reported_gpu_initialization_failure": true
+  },
+  "maximum_completed_trajectory_seconds": 86400,
+  "century_completed": false
+}

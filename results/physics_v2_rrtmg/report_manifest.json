@@ -1,0 +1,15 @@
+{
+  "signature": "f79b9e126926c82d09d1a5f518643b73e420b94dd6a1809e6ebb2ddc6dcbbba2",
+  "files": {
+    "atmosphere_water.png": "142f803559f26063883def7b96dbb5b38cd0d265c94484459e640ebd9348af2c",
+    "heated_minus_control.csv": "4ba5c136705a6d2864d1c945fafa139bce66d48892baaf3b1308f3ec83b09be3",
+    "saved_interval_audits.csv": "207f60cece4fde366ddd9323ce7fe84772e13b5f5e90dd6b37f150f38fcedbbc",
+    "budget_closure.png": "604d46190e1aa14bc5a79c8c632bfc13f4e81f0a8e32bd4855799c57477c775b",
+    "annual_global.csv": "08999cceb4922dff8492f774dde00f128b03fa77792a49560781d723eba72296",
+    "variable_units.csv": "6c49f74b4efacbaa7abe2e185f7ab86c340da582a5fb18595f941c7100fa09be",
+    "checkpoint_budgets.csv": "d3530d42e38e92d24db7dfb133ee700c25a63e4e83c6f6516831bec38a9bfb5d",
+    "provenance.json": "ce84a72c5b932ad223f892cdb1d44259efb52e47893af64ed73529ad4194a4c6",
+    "paired_response.png": "bdda9bcacc0bd1d11d3d7e234cf91b9e4994d52600294eaa81a757473e660762",
+    "latitude_history.png": "7adfbf6b82cacbc9a58801f7dee96212d8aad35849cf2b8cdeeb33556a8da0c1"
+  }
+}

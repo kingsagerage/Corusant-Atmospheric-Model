@@ -1,0 +1,19 @@
+test_both_hours_and_gpu_are_required (__main__.BenchmarkGateTests.test_both_hours_and_gpu_are_required) ... ok
+test_failed_benchmark_blocks_century (__main__.BenchmarkGateTests.test_failed_benchmark_blocks_century) ... ok
+test_matching_benchmark_must_use_verified_archive_reader (__main__.BenchmarkGateTests.test_matching_benchmark_must_use_verified_archive_reader) ... ok
+test_stale_source_and_changed_physics_block (__main__.BenchmarkGateTests.test_stale_source_and_changed_physics_block) ... ok
+test_error_excerpt_streams_past_oversized_preamble (__main__.FailureTests.test_error_excerpt_streams_past_oversized_preamble) ... ok
+test_real_child_failure_keeps_full_log_and_repeats_reason (__main__.FailureTests.test_real_child_failure_keeps_full_log_and_repeats_reason) ... ok
+test_unknown_error_is_preserved (__main__.FailureTests.test_unknown_error_is_preserved) ... ok
+test_colab_is_explicit_resolution_change_only (__main__.ResourceTests.test_colab_is_explicit_resolution_change_only) ... ok
+test_device_mapping_is_not_guessed (__main__.ResourceTests.test_device_mapping_is_not_guessed) ... ok
+test_existing_profiles_unchanged (__main__.ResourceTests.test_existing_profiles_unchanged) ... ok
+test_known_failed_grid_stops_before_native_launch (__main__.ResourceTests.test_known_failed_grid_stops_before_native_launch) ... ok
+test_larger_gpu_is_not_certified_by_preflight (__main__.ResourceTests.test_larger_gpu_is_not_certified_by_preflight) ... ok
+test_missing_gpu_and_bad_telemetry (__main__.ResourceTests.test_missing_gpu_and_bad_telemetry) ... ok
+test_single_gpu_query_units (__main__.ResourceTests.test_single_gpu_query_units) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 3.109s
+
+OK

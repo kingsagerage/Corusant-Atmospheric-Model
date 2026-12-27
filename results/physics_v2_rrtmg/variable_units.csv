@@ -1,0 +1,18 @@
+name,units
+surface_temperature,K
+middle_temperature,K
+deep_temperature,K
+lower_air_temperature,K
+upper_air_temperature,K
+surface_water,kg m-2
+surface_ice,kg m-2
+column_vapor,kg m-2
+evaporation,kg m-2 s-1
+precipitation,kg m-2 s-1
+cloud_fraction,1
+absorbed_solar,W m-2
+outgoing_longwave,W m-2
+net_external_energy,W m-2
+cloud_condensate,kg m-2
+snow_water,kg m-2
+surface_albedo,1

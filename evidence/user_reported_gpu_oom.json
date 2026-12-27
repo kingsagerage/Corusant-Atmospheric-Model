@@ -1,0 +1,16 @@
+{
+  "evidence_kind": "user_reported_failure",
+  "successful_gpu_execution": false,
+  "error": "ERROR: LoadError: Out of GPU memory trying to allocate 42.847 MiB",
+  "effective_gpu_memory_usage": "99.97% (14.559 GiB/14.563 GiB)",
+  "memory_pool_usage": "14.435 GiB (14.438 GiB reserved)",
+  "segments_archived": 0,
+  "reported_wall_minutes": 10.0,
+  "gpu_model": null,
+  "source_bundle_prefix": "0880ca06eddb",
+  "failed_stage": "AtmosSimulation construction in the first research-grid benchmark segment",
+  "stack_identifies_cuda_and_63_layers": true,
+  "h_elem_30_is_inferred_from_original_default": true,
+  "full_configuration_supplied": false,
+  "new_colab_profile_gpu_fit_verified": false
+}

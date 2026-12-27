@@ -1,0 +1,9 @@
+{
+    "passed": true,
+    "water_relative_error": 2.509443616973939e-16,
+    "energy_residual_w_m2": 2.294460233906417e-10,
+    "scope": "Fresh Julia process resumes 600-second native checkpoint to 1200 seconds and compares with prior process continuous state",
+    "device": "ClimaComms.CPUMultiThreaded()",
+    "maximum_state_absolute_difference_mixed_units": 0,
+    "water_absolute_error_kg_m2": 1.2547724839802054e-13
+}

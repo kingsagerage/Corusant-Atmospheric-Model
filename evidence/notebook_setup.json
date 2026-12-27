@@ -1,0 +1,26 @@
+[
+  {
+    "notebook": "01_Coruscant_GPU_Planet.ipynb",
+    "executed_one_based_cells": [
+      3,
+      4,
+      5,
+      7
+    ],
+    "passed": true,
+    "scope": "Actual setup/extraction/configuration/experiment planning cells; native GPU installation and century launch excluded"
+  },
+  {
+    "notebook": "02_Coruscant_GPU_Experiments.ipynb",
+    "executed_one_based_cells": [
+      3,
+      4,
+      5,
+      6,
+      11,
+      13
+    ],
+    "passed": true,
+    "scope": "Actual setup/extraction/configuration/experiment planning cells; native GPU installation and century launch excluded"
+  }
+]

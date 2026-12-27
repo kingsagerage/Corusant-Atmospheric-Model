@@ -1,0 +1,22 @@
+{
+  "revision": "PHYSICS_V2_DIAGNOSTICS",
+  "case": "century_6715e78512e2dcb7",
+  "source_digest": "0c496d20f8f54e62bd0d384b81f43b5128e3d21f3f2fac04a359fe23343daad3",
+  "model": "RRTMG zonal two-layer climate/water model",
+  "model_years": 100.0,
+  "complete": true,
+  "monthly_means": 1200,
+  "scenarios": 78,
+  "latitude_bands": 144,
+  "retained_budget_endpoints": 124,
+  "rejected_budget_records": [],
+  "max_cumulative_energy_gate_fraction": 2.6493460904773504e-07,
+  "max_water_gate_fraction": 0.0002369982997730734,
+  "energy_gate": "abs((E-E0)-(external-external0)) <= 1 J/m\u00b2 + tolerance * elapsed seconds",
+  "water_gate": "abs(W-W0) <= tolerance * max(W0,1 kg/m\u00b2)",
+  "budget_sampling": "Retained checkpoints only, usually annual boundaries and the latest 24. Lines join sampled endpoints.",
+  "interval_sampling": "Stored audit of the immediately preceding 1- or 5-day accepted block, not the gap between retained checkpoints.",
+  "dry_air": "Fixed parameter; no prognostic dry-air conservation diagnostic exists in this reduced model.",
+  "averaging": "Equal-area latitude bands; saved 30-day time means; 360-day years.",
+  "interpretation": "Numerical conservation does not validate the physical closures or demonstrate climate equilibrium."
+}
