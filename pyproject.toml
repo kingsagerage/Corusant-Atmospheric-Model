@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coruscant-atmos"
+version = "2.0.0"
+description = "Energy- and water-conserving climate models, diagnostics, and CLI tools for studying planetary ecumenopolises (Coruscant)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE-ClimaAtmos.txt" }
+authors = [
+    { name = "kingsagerage" },
+]
+keywords = ["climate", "atmospheric-modeling", "ecumenopolis", "coruscant", "rrtmg", "planetary-science"]
+dependencies = [
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+plot = [
+    "matplotlib>=3.8",
+]
+analysis = [
+    "matplotlib>=3.8",
+    "pandas>=2.1",
+    "xarray>=2024.1",
+    "scipy>=1.11",
+]
+rrtmg = [
+    "climt==0.31.0",
+    "jax==0.8.0",
+    "scipy>=1.11",
+]
+dev = [
+    "pytest>=8.0",
+    "matplotlib>=3.8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[project.scripts]
+coruscant = "coruscant_atmos.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+coruscant_atmos = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "W"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["climt", "jax", "jax.*", "matplotlib", "matplotlib.*", "pandas", "xarray", "scipy", "scipy.*"]
+ignore_missing_imports = true

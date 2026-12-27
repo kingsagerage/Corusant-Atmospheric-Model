@@ -67,6 +67,8 @@ Perhaps the most striking dynamical trajectory in the dataset is **`high_density
 | 50 | 280.9 K (+7.7 °C) | 0.260 | 90.0 kg/m² | 49.6 kg/m² | 9.34 kg/m² | 261.6 W/m² | 301.6 W/m² | +0.04 W/m² | Stabilizing warm state |
 | 100 | **282.0 K (+8.8 °C)** | **0.240** | 93.7 kg/m² | 64.2 kg/m² | 8.58 kg/m² | 265.9 W/m² | 305.9 W/m² | +0.00 W/m² | Temperate urban equilibrium |
 
+![Ecumenopolis Hydrological Bifurcation and Delayed Deglaciation](results/physics_v2_rrtmg/water_low_bifurcation.png)
+
 Notice also that the **unheated** `water_low` controls (`high_density_residential` and `commercial`) are *still slowly warming at Year 100* (`+0.055 W/m²` net heating, creeping from `206.6 K` at Year 20 to `212.0 K` at Year 100 as tropical snow slowly sublimates poleward)—a vivid demonstration that **even a full century of integration does not guarantee climate equilibrium** on a finite-water planet.
 
 ---
@@ -103,7 +105,7 @@ This project progressed through three distinct, strictly conserved model generat
 
 | Phase | Model & Resolution | Radiation & Clouds | Scope & Integration | Outcome |
 |---|---|---|---|---|
-| **Phase 1: 3D GPU GCM** ([`01_Coruscant_GPU_Planet.ipynb`](notebooks/01_Coruscant_GPU_Planet.ipynb)) | Julia `ClimaAtmos` + custom 3-layer [`UrbanPlanet.jl`](source/clima_atmos_3d/UrbanPlanet.jl); 3D spherical spectral-element grid (~256 km `colab` profile, 63 vertical levels) | Full 3D RRTMGP + 3D dynamics & microphysics | Verified 1-day CPU pipeline (`10⁻⁶ W/m²` energy closure) & 1-day Colab benchmark ([`results/clima_atmos_3d_uniform_high_density/`](results/clima_atmos_3d_uniform_high_density/)) | Passed native/restart checks, but full 100-year 3D GCM century runs exceeded Colab GPU memory/wall-time feasibility ([`evidence/user_reported_gpu_oom.json`](evidence/user_reported_gpu_oom.json)). |
+| **Phase 1: 3D GPU GCM** ([`01_Coruscant_GPU_Planet.ipynb`](notebooks/01_Coruscant_GPU_Planet.ipynb)) | Julia `ClimaAtmos` + custom 3-layer [`UrbanPlanet.jl`](julia/UrbanPlanet.jl); 3D spherical spectral-element grid (~256 km `colab` profile, 63 vertical levels) | Full 3D RRTMGP + 3D dynamics & microphysics | Verified 1-day CPU pipeline (`10⁻⁶ W/m²` energy closure) & 1-day Colab benchmark ([`results/clima_atmos_3d_uniform_high_density/`](results/clima_atmos_3d_uniform_high_density/)) | Passed native/restart checks, but full 100-year 3D GCM century runs exceeded Colab GPU memory/wall-time feasibility ([`evidence/user_reported_gpu_oom.json`](evidence/user_reported_gpu_oom.json)). |
 | **Phase 2: Month Budget V1** ([`docs/month_budget_v1/`](docs/month_budget_v1/)) | JAX Float64 idealized zonal 2-layer atmosphere + 3-layer urban storage; **72 equal-area latitude bands**, `dt = 900 s` | Hand-set grey optical depths + diagnostic RH clouds; frozen water whitens city toward albedo 0.55 | **66 scenarios × 100 years** (36,000 days, 1,200 monthly means), verified 2-yr grid/dt refinement gates | All 66/66 scenarios froze (`208–247 K`); proved 100-yr exact energy/water closure was fast on Colab but exposed grey-radiation & diagnostic-cloud limitations. |
 | **Phase 3: Physics V2 RRTMG** ([`02_Coruscant_PHYSICS_V2_RRTMG.ipynb`](notebooks/02_Coruscant_PHYSICS_V2_RRTMG.ipynb), [`03_Coruscant_PHYSICS_V2_Diagnostics.ipynb`](notebooks/03_Coruscant_PHYSICS_V2_Diagnostics.ipynb)) | JAX Float64 zonal 2-layer atmosphere + 3-layer urban storage; auto-refined from 72 → **144 equal-area latitude bands** (`dt = 450 s`) and 24 → **48 radiation levels** | **CliMT 0.31.0 RRTMG** spectral LW/SW (every 3 hr) + **prognostic cloud condensate** + separate **15% urban reservoir ice vs. snow cover** | **78 scenarios × 100 years** (36,000 days, 1,200 monthly means), passing 5 two-year numerical & spectral refinement gates | 76/78 scenarios froze (`194–233 K`); **2 `water_low` heated scenarios bifurcated to habitable +8.7 °C and +13.3 °C**! |
 
@@ -148,39 +150,104 @@ As documented throughout [`docs/physics_v2/MODEL.md`](docs/physics_v2/MODEL.md) 
 
 ---
 
+## Python Package, CLI & Testing
+
+All scientific simulation logic, checkpoint archiving, diagnostics, plotting, and 3D ClimaAtmos workflow utilities have been refactored into the strictly typed, modular Python package [`src/coruscant_atmos/`](src/coruscant_atmos/) (configured via [`pyproject.toml`](pyproject.toml)), while preserving [`notebooks/`](notebooks/) as the interactive experimentation and Colab execution phase.
+
+### Installation
+
+```bash
+# Core package + matplotlib + pytest + ruff + mypy
+pip install -e ".[dev]"
+
+# Optional: full RRTMG spectral radiation + JAX GPU backend (Linux/Colab)
+pip install -e ".[rrtmg,analysis]"
+```
+
+### CLI Commands (`coruscant`)
+
+Installing the package exposes the `coruscant` CLI (also runnable via `python -m coruscant_atmos` or the thin scripts in [`scripts/`](scripts/)):
+
+```bash
+# Summarize saved 100-year results and automatically detect bifurcations
+coruscant summarize --only-central-and-outliers
+
+# Inspect the year-by-year delayed deglaciation trajectory
+coruscant trajectory high_density_residential__water_low__heated --every 5
+
+# Regenerate the water_low vs. central bifurcation figure
+coruscant plot --output results/physics_v2_rrtmg/water_low_bifurcation.png
+
+# Verify SHA-256 report manifests & conservation provenance across results/
+coruscant verify-results
+
+# Validate Physics V2 or 3D ClimaAtmos configs & print canyon albedos / grid estimates
+coruscant validate-config --model physics-v2
+coruscant validate-config --model clima-3d --profile colab
+
+# Run a fast, conservation-verified local NumPy simulation (energy residual < 1e-11 W/m²)
+coruscant simulate --surface high_density_residential --variants central water_low --days 5
+```
+
+### Running Tests, Linting & Strict Type Checks
+
+```bash
+pytest -v                       # 44 unit, conservation, archive-recovery, diagnostics & CLI tests
+ruff check src tests scripts    # Lint & import hygiene
+mypy src tests scripts          # Strict static type checking (PEP 561 py.typed)
+```
+
+---
+
 ## Repository Structure
 
 ```text
 .
-├── README.md                                  # This overview and scientific summary
+├── pyproject.toml                             # PEP 621 package config, optional extras, CLI entrypoint, pytest/ruff/mypy
+├── README.md                                  # Scientific summary, package & CLI guide
 ├── LICENSE-ClimaAtmos.txt                     # ClimaAtmos upstream license
-├── notebooks/
+├── src/
+│   └── coruscant_atmos/                       # Strictly typed modular Python package
+│       ├── constants.py                       # Physical constants, StateIndex & DiagnosticIndex enums
+│       ├── io_utils.py                        # Shared atomic I/O, SHA-256, canonical/sealed JSON, path guards
+│       ├── cli.py                             # Unified `coruscant` CLI (summarize, trajectory, plot, validate-config, verify-results, simulate)
+│       ├── physics_v2/                        # Modular zonal two-layer RRTMG / grey climate model
+│       │   ├── config.py                      # UrbanSurface, ScenarioMember, CFL & parameter validation, refinement configs
+│       │   ├── solver.py                      # Pure-NumPy & JAX SSPRK2 solver, enthalpy/phase inversion, conservation audits
+│       │   ├── radiation.py                   # SpectralRadiation (CliMT RRTMG) & explicit GreyRadiation backend
+│       │   ├── checks.py                      # Analytical blackbody, isothermal, reflection & directional RRTMG checks
+│       │   ├── archive.py                     # Checksummed, self-recovering atomic checkpoint & monthly archive
+│       │   ├── runner.py                      # ComputeBudget, numerical refinement comparison metrics, experiment runner
+│       │   └── diagnostics.py                 # CSV loaders, bifurcation detector, manifest verification & plotting
+│       └── clima_3d/                          # Modular 3D ClimaAtmos orchestration & verification tools
+│           ├── config.py                      # 3D profiles (smoke/pilot/colab/climate/fine), fingerprinting, resource estimates
+│           ├── archive.py                     # 3D segment archive, GPU telemetry/preflight guards, log excerpting
+│           └── analysis.py                    # Verified 3D record readers, century progress, duration-weighted annual means
+├── scripts/                                   # Standalone runnable script wrappers (summarize, plot, local sim, verify)
+├── tests/                                     # Comprehensive pytest suite (44 tests covering physics, conservation, archive, CLI)
+├── julia/                                     # Phase 1 Julia 3D ClimaAtmos solver (UrbanPlanet.jl, Project/Manifest.toml)
+├── notebooks/                                 # Preserved experimentation & Colab execution notebooks (+ notebooks/README.md)
 │   ├── 01_Coruscant_GPU_Planet.ipynb          # Phase 1: 3D GPU ClimaAtmos UrbanPlanet runner
 │   ├── 02_Coruscant_PHYSICS_V2_RRTMG.ipynb    # Phase 3: 100-yr RRTMG + JAX campaign runner (with saved outputs)
 │   └── 03_Coruscant_PHYSICS_V2_Diagnostics.ipynb  # Read-only Physics V2 diagnostic plots & audit notebook
-├── source/
-│   ├── physics_v2/                            # Unpacked Python/JAX/CliMT RRTMG source modules from NB 02 & 03
-│   └── clima_atmos_3d/                        # Julia/Python 3D ClimaAtmos GCM source (UrbanPlanet.jl, Project/Manifest.toml, tests)
 ├── results/
-│   ├── physics_v2_rrtmg/                      # Main 100-yr RRTMG results: 6 PNGs, CSV tables (annual_global, heated_minus_control, budgets), provenance
+│   ├── physics_v2_rrtmg/                      # Main 100-yr RRTMG results: 7 PNGs, CSV tables, provenance & SHA-256 manifest
 │   ├── month_budget_v1_grey/                  # Baseline 100-yr Grey-radiation V1 results: 4 PNGs, CSV tables, provenance
-│   └── clima_atmos_3d_uniform_high_density/   # 3D ClimaAtmos 1-day benchmark plots (ts, pr, clt, citywater, cityice, zonal ta/ua/hus, budgets)
-├── docs/
-│   ├── physics_v2/                            # Detailed MODEL.md, README.md, TESTING.md for Physics V2 RRTMG
-│   ├── month_budget_v1/                       # MODEL.md, README.md, TESTING.md, selected_configuration.json, qualification.json for V1
-│   └── clima_atmos_3d/                        # MODEL.md, README.md, TESTING.md, SHA256SUMS.json for 3D ClimaAtmos
-└── evidence/                                  # Local CPU authoring, verification logs, restart tests, and GPU OOM report from Phase 1
+│   └── clima_atmos_3d_uniform_high_density/   # 3D ClimaAtmos 1-day benchmark plots (ts, pr, clt, citywater, cityice, zonal, budgets)
+├── docs/                                      # Detailed MODEL.md, README.md, TESTING.md across all 3 phases
+└── evidence/                                  # Phase 1 local CPU verification logs, restart tests & GPU OOM report
 ```
 
-> **Note on large binary archives:** Multi-gigabyte raw checkpoint bundles (`.zip`/`.hdf5`) and the 1.75 GB `monthly_climate.nc` NetCDF archive remain archived in Google Drive; all summary CSVs (`annual_global.csv`, `heated_minus_control.csv`, `checkpoint_budgets.csv`, `saved_interval_audits.csv`), provenance manifests, plots, source code, and executed notebooks are included directly in this repository.
+> **Note on large binary archives:** Multi-gigabyte raw checkpoint bundles (`.zip`/`.hdf5`) and the 1.75 GB `monthly_climate.nc` NetCDF archive remain archived in Google Drive; all summary CSVs (`annual_global.csv`, `heated_minus_control.csv`, `checkpoint_budgets.csv`, `saved_interval_audits.csv`), provenance manifests, plots, package code, tests, and executed notebooks are included directly in this repository.
 
 ---
 
-## Exploring or Re-Running the Notebooks
+## Experimentation Notebooks (Colab Phase)
 
-1. **Inspect results immediately:** Open [`notebooks/03_Coruscant_PHYSICS_V2_Diagnostics.ipynb`](notebooks/03_Coruscant_PHYSICS_V2_Diagnostics.ipynb) or browse the CSVs and figures under [`results/physics_v2_rrtmg/`](results/physics_v2_rrtmg/).
-2. **Re-run Physics V2 in Google Colab:** Upload [`notebooks/02_Coruscant_PHYSICS_V2_RRTMG.ipynb`](notebooks/02_Coruscant_PHYSICS_V2_RRTMG.ipynb) to Google Colab (GPU runtime recommended for JAX time-stepping; RRTMG runs in parallel across available CPU cores). All Python source modules are self-contained inside the notebook and automatically verified against checksummed Drive checkpoints.
-3. **Explore the 3D ClimaAtmos prototype:** See [`notebooks/01_Coruscant_GPU_Planet.ipynb`](notebooks/01_Coruscant_GPU_Planet.ipynb), [`source/clima_atmos_3d/UrbanPlanet.jl`](source/clima_atmos_3d/UrbanPlanet.jl), and [`docs/clima_atmos_3d/MODEL.md`](docs/clima_atmos_3d/MODEL.md).
+The original Jupyter notebooks remain intact under [`notebooks/`](notebooks/) (see [`notebooks/README.md`](notebooks/README.md)) as the interactive experimentation record:
+1. **Inspect diagnostics directly:** Open [`notebooks/03_Coruscant_PHYSICS_V2_Diagnostics.ipynb`](notebooks/03_Coruscant_PHYSICS_V2_Diagnostics.ipynb) or run `coruscant summarize` / `coruscant trajectory`.
+2. **Re-run Physics V2 in Google Colab:** Open [`notebooks/02_Coruscant_PHYSICS_V2_RRTMG.ipynb`](notebooks/02_Coruscant_PHYSICS_V2_RRTMG.ipynb) in Colab (GPU runtime recommended for JAX; RRTMG executes across available CPU cores with checksummed Drive checkpoints).
+3. **Explore the 3D ClimaAtmos prototype:** See [`notebooks/01_Coruscant_GPU_Planet.ipynb`](notebooks/01_Coruscant_GPU_Planet.ipynb), [`julia/UrbanPlanet.jl`](julia/UrbanPlanet.jl), and [`docs/clima_atmos_3d/MODEL.md`](docs/clima_atmos_3d/MODEL.md).
 
 <details>
 <summary><strong>3D ClimaAtmos Prototype Preview (1-Day Uniform High-Density Benchmark)</strong></summary>
