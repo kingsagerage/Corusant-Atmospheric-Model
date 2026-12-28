@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -50,12 +51,12 @@ def physics_source_digest() -> str:
     return json_digest({name: sha256_file(pkg_dir / name) for name in _PHYSICS_SOURCE_FILES})
 
 
-def case_path(root: Path | str, label: str, config: dict[str, Any]) -> Path:
+def case_path(root: Path | str, label: str, config: Mapping[str, Any]) -> Path:
     """Derive a safe, content-addressed case directory path for *label* and *config*."""
     allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
     if not label or any(ch not in allowed for ch in label):
         raise ValueError(f"Unsafe case label: {label!r}")
-    key = json_digest({"config": config, "source": physics_source_digest()})[:16]
+    key = json_digest({"config": dict(config), "source": physics_source_digest()})[:16]
     return Path(root) / "cases" / f"{label}_{key}"
 
 
@@ -65,7 +66,7 @@ class PhysicsArchive:
     def __init__(
         self,
         root: Path | str,
-        config: dict[str, Any],
+        config: Mapping[str, Any],
         *,
         allow_fixtures: bool = False,
     ) -> None:
@@ -73,7 +74,7 @@ class PhysicsArchive:
         self.config = validate_config(config)
         self.current: dict[str, Any] | None = None
         self.identity: dict[str, Any] = {
-            "config": config,
+            "config": dict(self.config),
             "source": physics_source_digest(),
             "artifact_kind": "software_fixture" if allow_fixtures else "reduced_physics",
         }
@@ -195,7 +196,11 @@ class PhysicsArchive:
             raise ValueError("Commit would repeat or rewind accepted computation")
         seconds = step * self.config["dt"]
         old_seconds = old_step * self.config["dt"]
-        if step > self.final_step or seconds % DAY_SECONDS or seconds - old_seconds > 5 * DAY_SECONDS:
+        if (
+            step > self.final_step
+            or seconds % DAY_SECONDS
+            or seconds - old_seconds > 5 * DAY_SECONDS
+        ):
             raise ValueError("Commit must advance by at most five whole model days")
 
         months: list[dict[str, Any]] = list(previous["months"]) if previous else []

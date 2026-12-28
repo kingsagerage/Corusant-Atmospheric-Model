@@ -9,12 +9,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from coruscant_atmos import __version__
 from coruscant_atmos.clima_3d import config as clima3d_cfg
 from coruscant_atmos.constants import DAY_SECONDS, FREEZING_TEMP_K
 from coruscant_atmos.io_utils import read_json
 from coruscant_atmos.physics_v2 import config as pv2_cfg
 from coruscant_atmos.physics_v2 import diagnostics as pv2_diag
 from coruscant_atmos.physics_v2.radiation import GreyRadiation, RadiationBackend, SpectralRadiation
+from coruscant_atmos.physics_v2.runner import run_local_experiment
 from coruscant_atmos.physics_v2.solver import (
     build_parameters,
     initial_state,
@@ -56,7 +58,11 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
     )
     print("-" * 92)
     for pair in pairs:
-        if args.only_central_and_outliers and pair.variant != "central" and pair not in bifurcations:
+        if (
+            args.only_central_and_outliers
+            and pair.variant != "central"
+            and pair not in bifurcations
+        ):
             continue
         hab = "YES" if pair.is_habitable_heated else "no"
         print(
@@ -73,11 +79,63 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    baseline_records = pv2_diag.load_annual_csv(args.baseline)
+    candidate_records = pv2_diag.load_annual_csv(args.candidate)
+    comparisons = pv2_diag.compare_campaigns(
+        baseline_records,
+        candidate_records,
+        start_year=args.start_year,
+        end_year=args.end_year,
+    )
+
+    if args.json:
+        payload = {
+            "baseline": str(args.baseline),
+            "candidate": str(args.candidate),
+            "window": [args.start_year, args.end_year],
+            "matched_pairs": len(comparisons),
+            "comparisons": [c.to_dict() for c in comparisons],
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    print(
+        f"Campaign comparison: {args.candidate} minus {args.baseline} "
+        f"(years {args.start_year}-{args.end_year}, {len(comparisons)} matched pairs)"
+    )
+    print("-" * 102)
+    print(
+        f"{'Surface':25s} {'Variant':18s} {'BaseHeat':>9s} {'CandHeat':>9s} "
+        f"{'dHeat(K)':>9s} {'Base_dT':>9s} {'Cand_dT':>9s}"
+    )
+    print("-" * 102)
+    for row in comparisons:
+        if (
+            args.only_central_and_outliers
+            and row.variant != "central"
+            and abs(row.heated_delta_k) < 20.0
+        ):
+            continue
+        print(
+            f"{row.surface:25s} {row.variant:18s} {row.baseline_heated_temp_k:9.2f} "
+            f"{row.candidate_heated_temp_k:9.2f} {row.heated_delta_k:+9.2f} "
+            f"{row.baseline_warming_k:+9.2f} {row.candidate_warming_k:+9.2f}"
+        )
+    return 0
+
+
 def _cmd_trajectory(args: argparse.Namespace) -> int:
+    if args.every < 1:
+        raise ValueError("--every must be a positive integer")
     records = pv2_diag.load_annual_csv(args.csv)
     traj = pv2_diag.scenario_trajectory(records, args.label)
     selected = [
-        r for r in traj if r.model_year == 1 or r.model_year == traj[-1].model_year or r.model_year % args.every == 0
+        r
+        for r in traj
+        if r.model_year == 1
+        or r.model_year == traj[-1].model_year
+        or r.model_year % args.every == 0
     ]
 
     if args.json:
@@ -130,7 +188,7 @@ def _cmd_plot(args: argparse.Namespace) -> int:
 def _cmd_validate_config(args: argparse.Namespace) -> int:
     result: dict[str, Any]
     if args.model == "physics-v2":
-        cfg = read_json(args.config) if args.config else pv2_cfg.production_config()
+        cfg: Any = read_json(args.config) if args.config else pv2_cfg.production_config()
         pv2_cfg.validate_config(cfg)
         members = pv2_cfg.expand_members(cfg)
         result = {
@@ -183,6 +241,8 @@ def _cmd_verify_results(args: argparse.Namespace) -> int:
 
 
 def _cmd_simulate(args: argparse.Namespace) -> int:
+    if args.days < 1:
+        raise ValueError("--days must be a positive integer")
     cfg = pv2_cfg.default_config(
         years=1,
         nlat=args.nlat,
@@ -195,14 +255,53 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
         SpectralRadiation(cfg) if args.radiation == "rrtmg" else GreyRadiation(cfg)
     )
 
+    members = pv2_cfg.expand_members(cfg)
+    params = build_parameters(cfg)
+
+    if args.archive_dir is not None:
+        archive = run_local_experiment(
+            args.archive_dir,
+            args.label,
+            cfg,
+            rad,
+            max_days=args.days,
+            allow_fixtures=(args.radiation == "grey"),
+        )
+        loaded = archive.load()
+        assert loaded is not None
+        record, arrays = loaded
+        after = arrays["state"]
+        checks = dict(record.get("checks", {}))
+        (ts, _, td, tl, tu), _, ice = temperatures(after, params)
+        summary: dict[str, Any] = {
+            "radiation_backend": args.radiation,
+            "archive_case": str(archive.root),
+            "committed_step": int(record["step"]),
+            "days_completed": int(record["step"]) * cfg["dt"] / DAY_SECONDS,
+            "nlat": args.nlat,
+            "dt_seconds": args.dt,
+            "conservation": checks,
+            "final_states": [
+                {
+                    "label": member.label,
+                    "surface_temp_k": float(ts[idx].mean()),
+                    "deep_temp_k": float(td[idx].mean()),
+                    "lower_air_temp_k": float(tl[idx].mean()),
+                    "upper_air_temp_k": float(tu[idx].mean()),
+                    "surface_ice_kg_m2": float(ice[idx].mean()),
+                }
+                for idx, member in enumerate(members)
+            ],
+        }
+        print(json.dumps(summary, indent=2))
+        return 0
+
     state = initial_state(cfg)
     baseline = inventories(state)
     after, _, bad, _, _, _ = integrate_days(state, 0, cfg, rad, days=args.days)
     duration = args.days * DAY_SECONDS
     audit = verify_chunk(state, after, bad, cfg, baseline, duration, duration)
-    params = build_parameters(cfg)
     (ts, _, td, tl, tu), _, ice = temperatures(after, params)
-    members = pv2_cfg.expand_members(cfg)
 
     summary = {
         "radiation_backend": args.radiation,
@@ -232,6 +331,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="coruscant",
         description="Coruscant Atmospheric Model — ecumenopolis climate simulation & analysis CLI.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "--traceback",
+        action="store_true",
+        help="Show full Python tracebacks on command errors.",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_sum = sub.add_parser("summarize", help="Summarize annual_global.csv and detect bifurcations.")
@@ -252,7 +357,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_sum.add_argument("--json", action="store_true", help="Emit JSON output.")
     p_sum.set_defaults(func=_cmd_summarize)
 
-    p_traj = sub.add_parser("trajectory", help="Print year-by-year trajectory for a scenario label.")
+    p_cmp = sub.add_parser(
+        "compare",
+        help="Compare two annual_global.csv campaigns (defaults to V1 Grey vs V2 RRTMG).",
+    )
+    p_cmp.add_argument(
+        "--baseline",
+        type=Path,
+        default=Path("results/month_budget_v1_grey/annual_global.csv"),
+        help="Path to baseline annual_global.csv",
+    )
+    p_cmp.add_argument(
+        "--candidate",
+        type=Path,
+        default=Path("results/physics_v2_rrtmg/annual_global.csv"),
+        help="Path to candidate annual_global.csv",
+    )
+    p_cmp.add_argument("--start-year", type=int, default=91)
+    p_cmp.add_argument("--end-year", type=int, default=100)
+    p_cmp.add_argument(
+        "--only-central-and-outliers",
+        action="store_true",
+        help="Only display central scenarios and pairs with >= 20 K heated shift.",
+    )
+    p_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    p_cmp.set_defaults(func=_cmd_compare)
+
+    p_traj = sub.add_parser(
+        "trajectory", help="Print year-by-year trajectory for a scenario label."
+    )
     p_traj.add_argument(
         "label",
         help="Scenario label, e.g. high_density_residential__water_low__heated",
@@ -286,7 +419,9 @@ def build_parser() -> argparse.ArgumentParser:
         "validate-config", help="Validate a Physics V2 or 3D ClimaAtmos configuration."
     )
     p_val.add_argument("--model", choices=("physics-v2", "clima-3d"), default="physics-v2")
-    p_val.add_argument("--profile", choices=("smoke", "pilot", "colab", "climate", "fine"), default="colab")
+    p_val.add_argument(
+        "--profile", choices=("smoke", "pilot", "colab", "climate", "fine"), default="colab"
+    )
     p_val.add_argument("--config", type=Path, default=None, help="Optional JSON config file.")
     p_val.set_defaults(func=_cmd_validate_config)
 
@@ -301,9 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_ver.set_defaults(func=_cmd_verify_results)
 
-    p_sim = sub.add_parser(
-        "simulate", help="Run a conservation-verified local NumPy simulation."
-    )
+    p_sim = sub.add_parser("simulate", help="Run a conservation-verified local NumPy simulation.")
     p_sim.add_argument(
         "--surface",
         choices=tuple(pv2_cfg.SURFACES),
@@ -319,6 +452,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_sim.add_argument("--nlat", type=int, default=24)
     p_sim.add_argument("--dt", type=int, default=900)
     p_sim.add_argument("--radiation", choices=("grey", "rrtmg"), default="grey")
+    p_sim.add_argument(
+        "--archive-dir",
+        type=Path,
+        default=None,
+        help="Optional directory to persist/resume checksummed daily checkpoints.",
+    )
+    p_sim.add_argument(
+        "--label",
+        default="local_sim",
+        help="Case label used when --archive-dir is supplied.",
+    )
     p_sim.set_defaults(func=_cmd_simulate)
 
     return parser
@@ -329,7 +473,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     func = args.func
-    return int(func(args))
+    try:
+        return int(func(args))
+    except (FileNotFoundError, KeyError, OSError, RuntimeError, ValueError) as exc:
+        if args.traceback:
+            raise
+        print(f"coruscant: error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

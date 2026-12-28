@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from coruscant_atmos.physics_v2.config import default_config
+from coruscant_atmos.physics_v2.config import PhysicsV2Config, default_config
 
 
 @pytest.fixture(scope="session")
@@ -17,7 +16,7 @@ def repo_root() -> Path:
 
 
 @pytest.fixture
-def fast_v2_config() -> dict[str, Any]:
+def fast_v2_config() -> PhysicsV2Config:
     """Return a small, fast Physics V2 config suitable for unit & conservation tests."""
     return default_config(
         years=1,

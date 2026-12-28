@@ -42,15 +42,16 @@ def test_expand_members_alternates_control_and_heated() -> None:
     members = expand_members(default_config())
     for i in range(0, len(members), 2):
         ctrl, heat = members[i], members[i + 1]
-        assert not ctrl.heated and heat.heated
+        assert not ctrl.heated
+        assert heat.heated
         assert ctrl.waste == 0.0
         assert heat.waste == SURFACES[heat.surface].waste
-        assert ctrl.surface == heat.surface and ctrl.variant == heat.variant
+        assert ctrl.surface == heat.surface
+        assert ctrl.variant == heat.variant
 
 
 def test_validate_rejects_v1_grey_keys() -> None:
-    cfg = default_config()
-    cfg["dry_optical_depth"] = 0.85
+    cfg: dict[str, object] = {**default_config(), "dry_optical_depth": 0.85}
     with pytest.raises(ValueError, match="V1 grey-radiation"):
         validate_config(cfg)
 
@@ -70,6 +71,38 @@ def test_validate_rejects_bad_albedo_ordering_and_missing_central() -> None:
     cfg2 = default_config(variants=["water_low"])
     with pytest.raises(ValueError, match="central"):
         validate_config(cfg2)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"model": "wrong-model"}, "Unknown reduced model"),
+        ({"year_days": 365}, "360-day"),
+        ({"years": 0}, "positive integer"),
+        ({"nlat": 13}, "even number"),
+        ({"dt": 1200}, "divide a day"),
+        ({"radiation_seconds": 1000}, "Radiation interval"),
+        ({"radiation_levels": 30}, "24, 48, 96, or 192"),
+        ({"solar_constant": float("nan")}, "Nonfinite"),
+        ({"gravity": 0.0}, "must be positive"),
+        ({"reservoir_exposed_fraction": 0.9}, "reservoir_exposed_fraction"),
+        ({"obliquity": 60.0}, "Obliquity"),
+        ({"co2_ppm": 50.0}, "CO2"),
+        ({"pressure": 10_000.0}, "Pressure"),
+        ({"surface_emissivity": 1.0}, "surface_emissivity"),
+        ({"initial_vapor": -1.0}, "Negative initial"),
+        ({"upper_transport_fraction": -0.1}, "nonnegative"),
+        ({"surfaces": ["unknown_city"]}, "Unknown, empty, or duplicated"),
+        ({"temperature_min": 50.0}, "Invalid temperature"),
+        ({"initial_surface_temperature": 420.0}, "outside review bounds"),
+    ],
+)
+def test_validate_rejects_invalid_parameter_bounds(
+    overrides: dict[str, object], match: str
+) -> None:
+    cfg: dict[str, object] = {**default_config(), **overrides}
+    with pytest.raises(ValueError, match=match):
+        validate_config(cfg)
 
 
 def test_refinement_configs_generate_five_valid_experiments() -> None:

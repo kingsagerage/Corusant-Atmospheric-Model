@@ -34,6 +34,7 @@ rrtmg = [
 ]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=5.0",
     "matplotlib>=3.8",
     "ruff>=0.6",
     "mypy>=1.10",
@@ -58,7 +59,7 @@ line-length = 100
 src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "W"]
+select = ["E", "F", "I", "UP", "B", "SIM", "W", "C4", "PT", "RUF"]
 ignore = ["E501"]
 
 [tool.mypy]

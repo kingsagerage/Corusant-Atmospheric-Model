@@ -11,12 +11,15 @@ from unittest.mock import patch
 import pytest
 
 from coruscant_atmos.clima_3d.analysis import (
+    century_progress,
     duration_weighted_annual_means,
     read_verified_records,
 )
 from coruscant_atmos.clima_3d.archive import (
     ClimaAtmosArchive,
     GpuInfo,
+    benchmark_case_name,
+    benchmark_config,
     error_excerpt,
     gpu_inventory,
     gpu_preflight,
@@ -34,7 +37,7 @@ from coruscant_atmos.clima_3d.config import (
 from coruscant_atmos.io_utils import atomic_write_json, read_json
 
 
-def _make_segment_fixture(root: Path, cfg: dict[str, Any], day: int = 1) -> Path:
+def _make_segment_fixture(root: Path, cfg: Any, day: int = 1, *, synthetic: bool = True) -> Path:
     seg = root / f"seg_{day}"
     seg.mkdir(parents=True, exist_ok=True)
     (seg / "state.hdf5").write_bytes(b"SOFTWARE FIXTURE")
@@ -45,11 +48,16 @@ def _make_segment_fixture(root: Path, cfg: dict[str, Any], day: int = 1) -> Path
             "checkpoint": "state.hdf5",
             "config_fingerprint": fingerprint(cfg),
             "baseline": {"energy_j": 1.0},
-            "stats": {},
-            "device": "SOFTWARE_FIXTURE",
-            "wall_seconds": 1.0,
-            "solver_wall_seconds": 1.0,
-            "synthetic_fixture": True,
+            "stats": {
+                "time_seconds": day * 86_400,
+                "segment_mean_surface_temperature_k": 280.0,
+                "water_air_kg": 1.0,
+                "surface_ice_kg": 0.0,
+            },
+            "device": "SOFTWARE_FIXTURE" if synthetic else "CPU",
+            "wall_seconds": 12.0,
+            "solver_wall_seconds": 10.0,
+            "synthetic_fixture": synthetic,
         },
         pretty=True,
     )
@@ -79,6 +87,11 @@ def test_3d_config_validation_fingerprint_and_colab_profile() -> None:
     assert "memory_illustration_200_fields_gb" not in planning_estimate(colab)
     assert len(grid_options()) == 4
 
+    # Benchmark configuration and deterministic case naming
+    bench = benchmark_config(colab, segment_seconds=3600)
+    assert bench["run"]["segment_seconds"] == 3600
+    assert benchmark_case_name(colab, "demo").startswith("demo_benchmark_")
+
 
 def test_3d_config_rejects_float32_and_nonphysical_values() -> None:
     cfg = default_config()
@@ -86,16 +99,33 @@ def test_3d_config_rejects_float32_and_nonphysical_values() -> None:
     with pytest.raises(ValueError, match="float64"):
         validate_config(cfg)
 
-    for key, bad_val in (("initial_water_kg_m2", -1.0), ("capacity_skin", 0.0), ("material_albedo", 1.0)):
-        c = default_config()
+    for key, bad_val, pattern in (
+        ("initial_water_kg_m2", -1.0, "nonnegative"),
+        ("capacity_skin", 0.0, "positive"),
+        ("material_albedo", 1.0, r"\[0, 1\)"),
+        ("longwave_emissivity", 0.0, "Emissivity"),
+        ("initial_temperature", 400.0, "Initial surface temperature"),
+    ):
+        c: dict[str, Any] = copy.deepcopy(dict(default_config()))
         c["urban"][key] = bad_val
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=pattern):
             validate_config(c)
+
+    c_commit: dict[str, Any] = copy.deepcopy(dict(default_config()))
+    c_commit["model_commit"] = "0" * 40
+    with pytest.raises(ValueError, match="source revision"):
+        validate_config(c_commit)
+
+    c_cadence: dict[str, Any] = copy.deepcopy(dict(default_config()))
+    c_cadence["numerics"]["radiation_seconds"] = 75
+    with pytest.raises(ValueError, match="divisible by dt"):
+        validate_config(c_cadence)
 
 
 def test_3d_archive_commit_restore_corruption_and_retention(tmp_path: Path) -> None:
     cfg = default_config()
     archive = ClimaAtmosArchive(tmp_path / "case", cfg)
+    assert archive.restore(tmp_path / "empty_resume") is None
 
     # Commit day 1 and restore
     seg1 = _make_segment_fixture(tmp_path, cfg, day=1)
@@ -153,6 +183,25 @@ def test_3d_archive_fractional_year_retention_and_record_verification(tmp_path: 
         read_verified_records(archive.root, verify=True)
 
 
+def test_3d_read_verified_records_and_century_progress(tmp_path: Path) -> None:
+    cfg = default_config()
+    archive = ClimaAtmosArchive(tmp_path / "native", cfg)
+    with pytest.raises(FileNotFoundError, match="No completed native segments"):
+        read_verified_records(archive.root)
+
+    for day in range(1, 4):
+        archive.commit(_make_segment_fixture(tmp_path, cfg, day=day, synthetic=False))
+
+    loaded_cfg, recs = read_verified_records(archive.root, verify=True)
+    assert loaded_cfg["schema"] == cfg["schema"]
+    assert len(recs) == 3
+
+    prog = century_progress(archive.root)
+    assert prog["measured_segments"] == 2
+    assert prog["model_years_completed"] == pytest.approx(3.0 / 360.0)
+    assert prog["remaining_wall_days_at_median"] > 0.0
+
+
 def test_gpu_inventory_preflight_error_excerpt_and_scratch_pruning(tmp_path: Path) -> None:
     with patch.object(
         subprocess, "check_output", return_value="0, GPU-test, TEST GPU, 15360, 14336\n"
@@ -161,6 +210,36 @@ def test_gpu_inventory_preflight_error_excerpt_and_scratch_pruning(tmp_path: Pat
     assert gpu.total_gib == pytest.approx(15.0)
     assert gpu.free_gib == pytest.approx(14.0)
 
+    # Multi-GPU and missing nvidia-smi error paths
+    with (
+        patch.object(subprocess, "check_output", side_effect=OSError("no nvidia-smi")),
+        pytest.raises(RuntimeError, match="Cannot inspect the GPU"),
+    ):
+        gpu_inventory({})
+    with (
+        patch.object(
+            subprocess,
+            "check_output",
+            return_value="0, GPU-1, A, 15360, 14336\n1, GPU-2, B, 15360, 14336\n",
+        ),
+        pytest.raises(RuntimeError, match="one physical GPU"),
+    ):
+        gpu_inventory({})
+
+    # CPU-requested preflight skips GPU inspection
+    cpu_cfg = notebook_config(profile="colab")
+    cpu_cfg["run"]["require_gpu"] = False
+    assert gpu_preflight(cpu_cfg)["status"] == "cpu_requested"
+
+    # Colab profile (h12/L63) is allowed through with benchmark_required status
+    colab_cfg = notebook_config(profile="colab")
+    with patch(
+        "coruscant_atmos.clima_3d.archive.gpu_inventory",
+        return_value=GpuInfo("0", "GPU-1", "T4", 14.563, 14.559),
+    ):
+        ok_report = gpu_preflight(colab_cfg)
+    assert ok_report["status"] == "benchmark_required"
+
     # Known OOM risk (h30/L63 on <=16 GiB) must block before launch
     climate_cfg = notebook_config(profile="climate")
     with (
@@ -168,7 +247,7 @@ def test_gpu_inventory_preflight_error_excerpt_and_scratch_pruning(tmp_path: Pat
             "coruscant_atmos.clima_3d.archive.gpu_inventory",
             return_value=GpuInfo("0", "GPU-1", "T4", 14.563, 14.559),
         ),
-        pytest.raises(RuntimeError, match="14.56 GiB"),
+        pytest.raises(RuntimeError, match=r"14\.56 GiB"),
     ):
         gpu_preflight(climate_cfg, report_dir=tmp_path / "checks")
     assert len(list((tmp_path / "checks").glob("*.json"))) == 1
@@ -198,10 +277,34 @@ def test_duration_weighted_annual_means_fractional_year() -> None:
     cfg = default_config()
     cfg["planet"]["year_days"] = 2.5
     recs = [
-        {"stats": {"time_seconds": 86_400, "segment_mean_surface_temperature_k": 280.0, "water_air_kg": 1.0, "surface_ice_kg": 0.0}},
-        {"stats": {"time_seconds": 172_800, "segment_mean_surface_temperature_k": 282.0, "water_air_kg": 2.0, "surface_ice_kg": 0.0}},
-        {"stats": {"time_seconds": 259_200, "segment_mean_surface_temperature_k": 286.0, "water_air_kg": 3.0, "surface_ice_kg": 0.0}},
+        {
+            "stats": {
+                "time_seconds": 86_400,
+                "segment_mean_surface_temperature_k": 280.0,
+                "water_air_kg": 1.0,
+                "surface_ice_kg": 0.0,
+            }
+        },
+        {
+            "stats": {
+                "time_seconds": 172_800,
+                "segment_mean_surface_temperature_k": 282.0,
+                "water_air_kg": 2.0,
+                "surface_ice_kg": 0.0,
+            }
+        },
+        {
+            "stats": {
+                "time_seconds": 259_200,
+                "segment_mean_surface_temperature_k": 286.0,
+                "water_air_kg": 3.0,
+                "surface_ice_kg": 0.0,
+            }
+        },
     ]
     annual = duration_weighted_annual_means(cfg, recs, spinup_years=0)
     assert len(annual) == 1
     assert annual[0]["surface_temperature_k"] == pytest.approx(282.0)
+
+    with pytest.raises(ValueError, match="No full post-spin-up"):
+        duration_weighted_annual_means(cfg, recs, spinup_years=1)

@@ -1,6 +1,6 @@
 # Experimentation Notebooks
 
-These Jupyter notebooks are preserved as the **interactive experimentation and Google Colab execution record** for the Coruscant Atmospheric Model study. All reusable scientific logic, validation, checkpointing, diagnostics, and plotting have been refactored into the installable, strictly typed Python package [`src/coruscant_atmos/`](../src/coruscant_atmos/) with full `pytest` coverage and a CLI (`coruscant`).
+These Jupyter notebooks are preserved as the **interactive experimentation and Google Colab execution record** for the Coruscant Atmospheric Model study. All reusable scientific logic, validation, checkpointing, diagnostics, and plotting have been refactored into the installable, strictly typed Python package [`src/coruscant_atmos/`](../src/coruscant_atmos/) with `pytest` coverage and the `coruscant` CLI.
 
 | Notebook | Modeling Phase | Role | Corresponding Package Modules |
 |---|---|---|---|
@@ -9,11 +9,13 @@ These Jupyter notebooks are preserved as the **interactive experimentation and G
 | [`03_Coruscant_PHYSICS_V2_Diagnostics.ipynb`](03_Coruscant_PHYSICS_V2_Diagnostics.ipynb) | Phase 3 (Diagnostics) | Read-only CPU notebook verifying budget closure and generating century diagnostic bundles | [`coruscant_atmos.physics_v2.diagnostics`](../src/coruscant_atmos/physics_v2/diagnostics.py) & [`coruscant_atmos.cli`](../src/coruscant_atmos/cli.py) |
 
 ## Local Usage Without Colab
-To inspect results, regenerate bifurcation plots, verify SHA-256 report manifests, or run short conservation-verified local simulations without opening Colab, install the package and use the CLI:
+
+To inspect results, compare Phase 2 (V1 Grey) vs. Phase 3 (V2 RRTMG), regenerate bifurcation plots, verify SHA-256 report manifests, or run short conservation-verified local simulations without opening Colab, install the package and use the CLI (or run the standalone scripts in [`scripts/`](../scripts/)):
 
 ```bash
 pip install -e ".[dev]"
 coruscant summarize --only-central-and-outliers
+coruscant compare --only-central-and-outliers
 coruscant trajectory high_density_residential__water_low__heated --every 5
 coruscant verify-results
 coruscant simulate --days 5

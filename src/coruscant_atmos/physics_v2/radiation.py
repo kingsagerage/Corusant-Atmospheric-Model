@@ -8,6 +8,7 @@ CI conservation checks, and educational comparisons when CliMT/Fortran is unavai
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -19,6 +20,7 @@ from coruscant_atmos.constants import (
     LATENT_HEAT_VAPORIZATION,
     SPECIFIC_HEAT_VAPOR,
     STEFAN_BOLTZMANN,
+    FluxIndex,
     StateIndex,
 )
 from coruscant_atmos.physics_v2.solver import (
@@ -45,10 +47,10 @@ class SpectralRadiation:
 
     interface_cap_pa: float = 0.01
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: Mapping[str, Any]) -> None:
         import climt
 
-        self.config = config
+        self.config = dict(config)
         self.p = build_parameters(config)
         self.lw = climt.RRTMGLongwave(
             mcica=False,
@@ -162,7 +164,12 @@ class SpectralRadiation:
         )
         if not np.isfinite(result).all():
             raise RuntimeError("Nonfinite spectral radiation; no grey fallback allowed")
-        if not np.allclose(result[:3].sum(axis=0), result[4] - result[3], atol=1e-8, rtol=0.0):
+        if not np.allclose(
+            result[FluxIndex.SURFACE_NET : FluxIndex.OUTGOING_LONGWAVE].sum(axis=0),
+            result[FluxIndex.ABSORBED_SOLAR] - result[FluxIndex.OUTGOING_LONGWAVE],
+            atol=1e-8,
+            rtol=0.0,
+        ):
             raise RuntimeError("Spectral atmosphere/surface/TOA flux divergence mismatch")
         return result
 
@@ -177,7 +184,9 @@ class SpectralRadiation:
             state[StateIndex.CLOUD_CONDENSATE],
             p.clower + state[StateIndex.COLUMN_VAPOR] * SPECIFIC_HEAT_VAPOR,
         )
-        frac = -np.expm1(-np.maximum(state[StateIndex.CLOUD_CONDENSATE], 0.0) / c["cloud_cover_water"])
+        frac = -np.expm1(
+            -np.maximum(state[StateIndex.CLOUD_CONDENSATE], 0.0) / c["cloud_cover_water"]
+        )
         denom = np.maximum(frac, 1e-12)
         shape = ts.shape
         n = ts.size
@@ -201,7 +210,7 @@ class SpectralRadiation:
         sun = _twice(daily_insolation(p.x, seconds, c))
         flux = self.solve(state_dict, sun)
         f = frac.reshape(-1)
-        blended: FloatArray = (flux[:, :n] * (1.0 - f) + flux[:, n:] * f).reshape((5,) + shape)
+        blended: FloatArray = (flux[:, :n] * (1.0 - f) + flux[:, n:] * f).reshape((5, *shape))
         return blended
 
 
@@ -214,7 +223,7 @@ class GreyRadiation:
 
     def __init__(
         self,
-        config: dict[str, Any],
+        config: Mapping[str, Any],
         *,
         dry_optical_depth: float = 0.85,
         vapor_opacity: float = 0.025,
@@ -223,7 +232,7 @@ class GreyRadiation:
         cloud_sw_reflection: float = 0.35,
         atmospheric_sw_absorption: float = 0.08,
     ) -> None:
-        self.config = config
+        self.config = dict(config)
         self.p = build_parameters(config)
         self.dry_optical_depth = dry_optical_depth
         self.vapor_opacity = vapor_opacity

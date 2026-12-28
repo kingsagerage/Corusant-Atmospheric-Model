@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from coruscant_atmos.constants import DAY_SECONDS, DIAGNOSTIC_NAMES, MONTH_SECONDS, YEAR_DAYS
+from coruscant_atmos.constants import (
+    DAY_SECONDS,
+    DIAGNOSTIC_NAMES,
+    MONTH_SECONDS,
+    YEAR_DAYS,
+    DiagnosticIndex,
+)
 from coruscant_atmos.io_utils import (
     atomic_write_bytes,
     atomic_write_json,
@@ -23,7 +29,12 @@ from coruscant_atmos.io_utils import (
     utc_now_iso,
 )
 from coruscant_atmos.physics_v2.archive import PhysicsArchive, case_path, physics_source_digest
-from coruscant_atmos.physics_v2.config import expand_members, refinement_configs, validate_config
+from coruscant_atmos.physics_v2.config import (
+    PhysicsV2Config,
+    expand_members,
+    refinement_configs,
+    validate_config,
+)
 from coruscant_atmos.physics_v2.solver import (
     initial_state,
     integrate_days,
@@ -51,18 +62,18 @@ class RefinementMetrics:
         return asdict(self)
 
 
-def qualification_key(config: dict[str, Any]) -> str:
+def qualification_key(config: Mapping[str, Any]) -> str:
     """Return the unique qualification cache key for *config* and the current source."""
     return json_digest(
         {
             "source": physics_source_digest(),
-            "config": config,
+            "config": dict(config),
             "protocol": "two_year_ssprk2_dt_grid_v1",
         }
     )
 
 
-def saved_qualification(root: Path | str, config: dict[str, Any]) -> dict[str, Any] | None:
+def saved_qualification(root: Path | str, config: Mapping[str, Any]) -> dict[str, Any] | None:
     """Load an existing verified passing qualification report if present."""
     key = qualification_key(config)
     path = Path(root) / "qualification" / f"{key}.json"
@@ -75,7 +86,7 @@ def saved_qualification(root: Path | str, config: dict[str, Any]) -> dict[str, A
     return None
 
 
-def campaign_status(root: Path | str, config: dict[str, Any]) -> dict[str, Any]:
+def campaign_status(root: Path | str, config: Mapping[str, Any]) -> dict[str, Any]:
     """Inspect current completion percentage and qualification status for a campaign."""
     archive = PhysicsArchive(case_path(root, "century", config), config)
     saved = archive.load()
@@ -99,13 +110,45 @@ def comparison_metrics(reference: FloatArray, candidate: FloatArray) -> Refineme
 
     ref = reference[-12:]
     cand = candidate[-12:]
-    temp_diff = cand[:, 0] - ref[:, 0]
+    temp_diff = (
+        cand[:, DiagnosticIndex.SURFACE_TEMPERATURE] - ref[:, DiagnosticIndex.SURFACE_TEMPERATURE]
+    )
     max_t = float(np.max(np.abs(temp_diff.mean(axis=-1))))
     rms_t = float(np.sqrt(np.mean(temp_diff**2)))
-    water_diff = float(np.mean(np.abs(cand[:, 5] - ref[:, 5])))
-    asr_diff = float(np.max(np.abs((cand[:, 11] - ref[:, 11]).mean(axis=-1))))
-    olr_diff = float(np.max(np.abs((cand[:, 12] - ref[:, 12]).mean(axis=-1))))
-    cloud_diff = float(np.max(np.abs((cand[:, 14] - ref[:, 14]).mean(axis=-1))))
+    water_diff = float(
+        np.mean(
+            np.abs(cand[:, DiagnosticIndex.SURFACE_WATER] - ref[:, DiagnosticIndex.SURFACE_WATER])
+        )
+    )
+    asr_diff = float(
+        np.max(
+            np.abs(
+                (
+                    cand[:, DiagnosticIndex.ABSORBED_SOLAR] - ref[:, DiagnosticIndex.ABSORBED_SOLAR]
+                ).mean(axis=-1)
+            )
+        )
+    )
+    olr_diff = float(
+        np.max(
+            np.abs(
+                (
+                    cand[:, DiagnosticIndex.OUTGOING_LONGWAVE]
+                    - ref[:, DiagnosticIndex.OUTGOING_LONGWAVE]
+                ).mean(axis=-1)
+            )
+        )
+    )
+    cloud_diff = float(
+        np.max(
+            np.abs(
+                (
+                    cand[:, DiagnosticIndex.CLOUD_CONDENSATE]
+                    - ref[:, DiagnosticIndex.CLOUD_CONDENSATE]
+                ).mean(axis=-1)
+            )
+        )
+    )
     passed = bool(
         asr_diff <= 2.0
         and olr_diff <= 2.0
@@ -195,15 +238,18 @@ class ComputeBudget:
 def run_local_experiment(
     root: Path | str,
     label: str,
-    config: dict[str, Any],
+    config: Mapping[str, Any],
     radiation: Callable[[FloatArray, float], FloatArray],
     *,
     max_days: int | None = None,
     allow_fixtures: bool = False,
+    budget: ComputeBudget | None = None,
 ) -> PhysicsArchive:
     """Run or resume a verified pure-NumPy experiment with atomic daily checkpoints."""
-    validate_config(config)
-    archive = PhysicsArchive(case_path(root, label, config), config, allow_fixtures=allow_fixtures)
+    validated = validate_config(config)
+    archive = PhysicsArchive(
+        case_path(root, label, validated), validated, allow_fixtures=allow_fixtures
+    )
     saved = archive.load()
     if saved is not None:
         record, arrays = saved
@@ -212,28 +258,29 @@ def run_local_experiment(
         pending = arrays["pending"]
         baseline = {k: arrays[f"baseline_{k}"] for k in ("energy", "water", "external")}
     else:
-        state = initial_state(config)
+        state = initial_state(validated)
         baseline = inventories(state)
         step = 0
         pending = np.zeros(
-            (len(DIAGNOSTIC_NAMES), len(expand_members(config)), config["nlat"]),
+            (len(DIAGNOSTIC_NAMES), len(expand_members(validated)), validated["nlat"]),
             dtype=np.float64,
         )
         archive.commit(0, state, pending, baseline)
 
-    dt = int(config["dt"])
+    dt = int(validated["dt"])
     steps_per_day = DAY_SECONDS // dt
     target_step = archive.final_step
     if max_days is not None:
         target_step = min(target_step, step + max_days * steps_per_day)
 
     while step < target_step:
+        day_start = time.monotonic()
         after, integral, bad, low, high, min_water = integrate_days(
-            state, step, config, radiation, days=1
+            state, step, validated, radiation, days=1
         )
         new_step = step + steps_per_day
         try:
-            audit = verify_chunk(state, after, bad, config, baseline, new_step * dt, DAY_SECONDS)
+            audit = verify_chunk(state, after, bad, validated, baseline, new_step * dt, DAY_SECONDS)
         except RuntimeError as err:
             failed = archive.root / "rejected" / f"{new_step:012d}_{uuid.uuid4().hex[:10]}"
             atomic_write_bytes(
@@ -251,7 +298,7 @@ def run_local_experiment(
                 {
                     "reason": str(err),
                     "step": new_step,
-                    "members": [m.to_dict() for m in expand_members(config)],
+                    "members": [m.to_dict() for m in expand_members(validated)],
                     "accepted": False,
                     "time": utc_now_iso(),
                 },
@@ -263,17 +310,25 @@ def run_local_experiment(
         if (new_step * dt) % MONTH_SECONDS == 0:
             monthly = pending / MONTH_SECONDS
             pending = np.zeros_like(pending)
-        archive.commit(new_step, after, pending, baseline, month_mean=monthly, checks=audit.to_dict())
+        archive.commit(
+            new_step, after, pending, baseline, month_mean=monthly, checks=audit.to_dict()
+        )
         step = new_step
         state = after
+        if budget is not None:
+            elapsed_day = time.monotonic() - day_start
+            budget.check(
+                remaining_steps=target_step - step,
+                seconds_per_step=elapsed_day / steps_per_day,
+            )
 
     return archive
 
 
 def qualify_numerics(
     root: Path | str,
-    config: dict[str, Any],
-    runner: Callable[[Path | str, str, dict[str, Any]], PhysicsArchive],
+    config: Mapping[str, Any],
+    runner: Callable[[Path | str, str, PhysicsV2Config], PhysicsArchive],
 ) -> dict[str, Any]:
     """Execute the five 2-year numerical refinement gates using *runner*."""
     cached = saved_qualification(root, config)

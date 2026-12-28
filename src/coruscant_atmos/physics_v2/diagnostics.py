@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -122,7 +123,7 @@ def load_annual_csv(path: Path | str) -> list[AnnualRecord]:
             surface, variant, heated = parse_scenario_label(row["label"])
             records.append(
                 AnnualRecord(
-                    model_year=int(round(float(row["model_year"]))),
+                    model_year=round(float(row["model_year"])),
                     label=row["label"],
                     surface=surface,
                     variant=variant,
@@ -253,6 +254,85 @@ def detect_bifurcations(
     return outliers
 
 
+@dataclass(frozen=True, slots=True)
+class CampaignComparison:
+    """Matched paired-response shift between two simulation campaigns (candidate minus baseline)."""
+
+    surface: str
+    variant: str
+    window_start_year: int
+    window_end_year: int
+    baseline_control_temp_k: float
+    candidate_control_temp_k: float
+    baseline_heated_temp_k: float
+    candidate_heated_temp_k: float
+    baseline_warming_k: float
+    candidate_warming_k: float
+
+    @property
+    def control_delta_k(self) -> float:
+        """Candidate minus baseline control surface temperature (K)."""
+        return self.candidate_control_temp_k - self.baseline_control_temp_k
+
+    @property
+    def heated_delta_k(self) -> float:
+        """Candidate minus baseline heated surface temperature (K)."""
+        return self.candidate_heated_temp_k - self.baseline_heated_temp_k
+
+    @property
+    def warming_delta_k(self) -> float:
+        """Candidate minus baseline waste-heat warming response (K)."""
+        return self.candidate_warming_k - self.baseline_warming_k
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize comparison metrics to plain dictionary."""
+        data = asdict(self)
+        data["control_delta_k"] = self.control_delta_k
+        data["heated_delta_k"] = self.heated_delta_k
+        data["warming_delta_k"] = self.warming_delta_k
+        return data
+
+
+def compare_campaigns(
+    baseline_records: list[AnnualRecord],
+    candidate_records: list[AnnualRecord],
+    *,
+    start_year: int = 91,
+    end_year: int = 100,
+) -> list[CampaignComparison]:
+    """Compare matched ``(surface, variant)`` pairs across two campaigns over a year window."""
+    base_pairs = {
+        (p.surface, p.variant): p
+        for p in compute_paired_warming(
+            summarize_window(baseline_records, start_year=start_year, end_year=end_year)
+        )
+    }
+    cand_pairs = {
+        (p.surface, p.variant): p
+        for p in compute_paired_warming(
+            summarize_window(candidate_records, start_year=start_year, end_year=end_year)
+        )
+    }
+    shared = sorted(set(base_pairs) & set(cand_pairs))
+    if not shared:
+        raise ValueError("No matching (surface, variant) pairs found between the two campaigns")
+    return [
+        CampaignComparison(
+            surface=surface,
+            variant=variant,
+            window_start_year=start_year,
+            window_end_year=end_year,
+            baseline_control_temp_k=base_pairs[(surface, variant)].control_temp_k,
+            candidate_control_temp_k=cand_pairs[(surface, variant)].control_temp_k,
+            baseline_heated_temp_k=base_pairs[(surface, variant)].heated_temp_k,
+            candidate_heated_temp_k=cand_pairs[(surface, variant)].heated_temp_k,
+            baseline_warming_k=base_pairs[(surface, variant)].warming_k,
+            candidate_warming_k=cand_pairs[(surface, variant)].warming_k,
+        )
+        for surface, variant in shared
+    ]
+
+
 def scenario_trajectory(records: list[AnnualRecord], label: str) -> list[AnnualRecord]:
     """Extract a year-sorted trajectory for a specific scenario *label*."""
     traj = sorted((r for r in records if r.label == label), key=lambda r: r.model_year)
@@ -262,9 +342,9 @@ def scenario_trajectory(records: list[AnnualRecord], label: str) -> list[AnnualR
 
 
 def checkpoint_residuals(
-    arrays: dict[str, FloatArray],
+    arrays: Mapping[str, FloatArray],
     seconds: float,
-    config: dict[str, Any],
+    config: Mapping[str, Any],
 ) -> dict[str, FloatArray]:
     """Compute cumulative energy and total-water residuals for a saved checkpoint."""
     inv = inventories(arrays["state"])
@@ -309,7 +389,7 @@ def plot_bifurcation_trajectories(
     *,
     dpi: int = 160,
 ) -> Path:
-    """Plot the Physics V2 ``water_low`` vs ``central`` bifurcation & spontaneous deglaciation."""
+    """Plot the ``water_low`` vs ``central`` bifurcation & spontaneous deglaciation trajectories."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -335,7 +415,13 @@ def plot_bifurcation_trajectories(
             "-",
             1.8,
         ),
-        ("commercial__central__heated", "Commercial (60 W/m², central 500 kg/m²)", "#009e73", "--", 1.5),
+        (
+            "commercial__central__heated",
+            "Commercial (60 W/m², central 500 kg/m²)",
+            "#009e73",
+            "--",
+            1.5,
+        ),
         (
             "high_density_residential__central__heated",
             "High-density (40 W/m², central 500 kg/m²)",
@@ -352,11 +438,15 @@ def plot_bifurcation_trajectories(
         ),
     ]
 
+    has_albedo = False
     for label, legend, color, ls, lw in series_spec:
         traj = scenario_trajectory(records, label)
         years = [r.model_year for r in traj]
-        axes[0].plot(years, [r.surface_temperature_c for r in traj], label=legend, color=color, ls=ls, lw=lw)
+        axes[0].plot(
+            years, [r.surface_temperature_c for r in traj], label=legend, color=color, ls=ls, lw=lw
+        )
         if traj[0].surface_albedo is not None:
+            has_albedo = True
             axes[1].plot(
                 years,
                 [r.surface_albedo for r in traj],
@@ -365,17 +455,35 @@ def plot_bifurcation_trajectories(
                 ls=ls,
                 lw=lw,
             )
-        axes[2].plot(years, [r.column_vapor_kg_m2 for r in traj], label=legend, color=color, ls=ls, lw=lw)
+        else:
+            axes[1].plot(
+                years,
+                [r.surface_ice_kg_m2 for r in traj],
+                label=legend,
+                color=color,
+                ls=ls,
+                lw=lw,
+            )
+        axes[2].plot(
+            years, [r.column_vapor_kg_m2 for r in traj], label=legend, color=color, ls=ls, lw=lw
+        )
 
     axes[0].axhline(0.0, color="gray", ls="-.", lw=0.9, alpha=0.7)
-    axes[0].set(title="Surface temperature (delayed deglaciation)", xlabel="Model year", ylabel="Temperature (°C)")
-    axes[1].set(title="Planetary surface albedo", xlabel="Model year", ylabel="Albedo (1)")
+    axes[0].set(
+        title="Surface temperature (delayed deglaciation)",
+        xlabel="Model year",
+        ylabel="Temperature (°C)",
+    )
+    if has_albedo:
+        axes[1].set(title="Planetary surface albedo", xlabel="Model year", ylabel="Albedo (1)")
+    else:
+        axes[1].set(title="Surface ice mass", xlabel="Model year", ylabel="Surface ice (kg/m²)")
     axes[2].set(title="Column water vapor", xlabel="Model year", ylabel="Vapor (kg/m²)")
     for ax in axes:
         ax.grid(alpha=0.25)
     axes[0].legend(fontsize=7.5, loc="best")
     fig.suptitle(
-        "Ecumenopolis hydrological bifurcation (Physics V2 RRTMG): drier planet escapes Snowball",
+        "Ecumenopolis hydrological bifurcation: drier planet escapes Snowball",
         fontsize=12,
     )
     fig.savefig(target, dpi=dpi)

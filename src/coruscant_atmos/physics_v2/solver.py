@@ -7,7 +7,7 @@ optical snow subset of surface ice.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,10 +17,12 @@ from numpy.typing import NDArray
 from coruscant_atmos.constants import (
     DAY_SECONDS,
     DIAGNOSTIC_NAMES,
+    ENERGY_STATE_INDICES,
     FREEZING_TEMP_K,
     GAS_CONSTANT_VAPOR,
     LATENT_HEAT_FUSION,
     LATENT_HEAT_VAPORIZATION,
+    N_FLUX,
     N_STATE,
     SPECIFIC_HEAT_DRY_AIR,
     SPECIFIC_HEAT_ICE,
@@ -82,7 +84,7 @@ class ChunkAudit:
         }
 
 
-def build_parameters(config: dict[str, Any], xp: Any = np) -> ModelParameters:
+def build_parameters(config: Mapping[str, Any], xp: Any = np) -> ModelParameters:
     """Construct vectorized scenario and grid parameters for NumPy or JAX."""
     validate_config(config)
     rows = expand_members(config)
@@ -168,7 +170,7 @@ def vapor_enthalpy(temperature: Any) -> Any:
     )
 
 
-def initial_state(config: dict[str, Any], xp: Any = np) -> Any:
+def initial_state(config: Mapping[str, Any], xp: Any = np) -> Any:
     """Initialize the ``(N_STATE, n_members, nlat)`` prognostic state tensor."""
     p = build_parameters(config, xp)
     shape = (len(expand_members(config)), config["nlat"])
@@ -195,6 +197,18 @@ def initial_state(config: dict[str, Any], xp: Any = np) -> Any:
     )
 
 
+def _lower_air_thermal_state(state: Any, p: ModelParameters, xp: Any = np) -> tuple[Any, Any, Any]:
+    """Invert lower-atmosphere enthalpy to ``(tl, cloud_liquid, cloud_ice)``."""
+    vapor = state[StateIndex.COLUMN_VAPOR]
+    return thermal_state(
+        state[StateIndex.LOWER_AIR_ENERGY]
+        - vapor * (LATENT_HEAT_FUSION + LATENT_HEAT_VAPORIZATION),
+        state[StateIndex.CLOUD_CONDENSATE],
+        p.clower + vapor * SPECIFIC_HEAT_VAPOR,
+        xp,
+    )
+
+
 def temperatures(
     state: Any, p: ModelParameters, xp: Any = np
 ) -> tuple[tuple[Any, Any, Any, Any, Any], Any, Any]:
@@ -202,13 +216,7 @@ def temperatures(
     ts, liquid, ice = thermal_state(
         state[StateIndex.SURFACE_ENTHALPY], state[StateIndex.SURFACE_WATER], p.cs, xp
     )
-    tl, _, _ = thermal_state(
-        state[StateIndex.LOWER_AIR_ENERGY]
-        - state[StateIndex.COLUMN_VAPOR] * (LATENT_HEAT_FUSION + LATENT_HEAT_VAPORIZATION),
-        state[StateIndex.CLOUD_CONDENSATE],
-        p.clower + state[StateIndex.COLUMN_VAPOR] * SPECIFIC_HEAT_VAPOR,
-        xp,
-    )
+    tl, _, _ = _lower_air_thermal_state(state, p, xp)
     tm = FREEZING_TEMP_K + state[StateIndex.MIDDLE_ENTHALPY] / p.cm
     td = FREEZING_TEMP_K + state[StateIndex.DEEP_ENTHALPY] / p.cd
     tu = FREEZING_TEMP_K + state[StateIndex.UPPER_AIR_ENERGY] / p.cupper
@@ -230,7 +238,7 @@ def saturation_specific_humidity(temp: Any, pressure: float, xp: Any = np) -> An
     return 0.622 * es / (pressure - 0.378 * es)
 
 
-def daily_insolation(x: Any, seconds: float, config: dict[str, Any], xp: Any = np) -> Any:
+def daily_insolation(x: Any, seconds: float, config: Mapping[str, Any], xp: Any = np) -> Any:
     """Daily-mean seasonal insolation on equal-area ``x = sin(lat)`` normalized to ``S0/4``."""
     year_len = config["year_days"] * DAY_SECONDS
     phase = 2.0 * xp.pi * (seconds % year_len) / year_len
@@ -248,7 +256,7 @@ def _flux_divergence(edge_flux: Any, xp: Any = np) -> Any:
 
 
 def transport_fluxes(
-    tl: Any, tu: Any, vapor: Any, p: ModelParameters, config: dict[str, Any], xp: Any = np
+    tl: Any, tu: Any, vapor: Any, p: ModelParameters, config: Mapping[str, Any], xp: Any = np
 ) -> tuple[Any, Any, Any]:
     """Conservative diffusive meridional transport for lower/upper energy and column vapor."""
     d = config["heat_diffusivity"] * p.transport_scale * p.edge_factor
@@ -264,7 +272,7 @@ def transport_fluxes(
     return _flux_divergence(lower, xp), _flux_divergence(upper, xp), _flux_divergence(fv, xp)
 
 
-def surface_albedo(state: Any, p: ModelParameters, config: dict[str, Any], xp: Any = np) -> Any:
+def surface_albedo(state: Any, p: ModelParameters, config: Mapping[str, Any], xp: Any = np) -> Any:
     """Compute effective surface albedo from urban canyons, exposed reservoir ice, and snow."""
     temps, _, ice = temperatures(state, p, xp)
     exposed = xp.clip(config["reservoir_exposed_fraction"] * p.exposure_scale, 0.0, 1.0)
@@ -296,14 +304,20 @@ def tendency(
     state: Any,
     seconds: float,
     p: ModelParameters,
-    config: dict[str, Any],
+    config: Mapping[str, Any],
     xp: Any,
     rad: Any,
 ) -> tuple[Any, Any]:
     """Evaluate right-hand-side tendencies ``(N_STATE, M, L)`` and diagnostics ``(17, M, L)``."""
     del seconds  # insolation enters via `rad`; kept in signature for parity with notebooks
-    temps, _, ice = temperatures(state, p, xp)
-    ts, tm, td, tl, tu = temps
+    ts, _, ice = thermal_state(
+        state[StateIndex.SURFACE_ENTHALPY], state[StateIndex.SURFACE_WATER], p.cs, xp
+    )
+    tl, cliquid, _ = _lower_air_thermal_state(state, p, xp)
+    tm = FREEZING_TEMP_K + state[StateIndex.MIDDLE_ENTHALPY] / p.cm
+    td = FREEZING_TEMP_K + state[StateIndex.DEEP_ENTHALPY] / p.cd
+    tu = FREEZING_TEMP_K + state[StateIndex.UPPER_AIR_ENERGY] / p.cupper
+    temps = (ts, tm, td, tl, tu)
 
     sat_air = (
         config["lower_air_mass_fraction"]
@@ -329,8 +343,10 @@ def tendency(
     )
     beta = p.beta * xp.clip(water / config["water_availability_mass"], 0.0, 1.0)
     evap_diff = sat_surface - vapor
-    evaporation = xp.where(evap_diff > 0.0, beta, 1.0) * evap_diff / (
-        config["evaporation_days"] * DAY_SECONDS
+    evaporation = (
+        xp.where(evap_diff > 0.0, beta, 1.0)
+        * evap_diff
+        / (config["evaporation_days"] * DAY_SECONDS)
     )
     evaporation = xp.clip(
         evaporation,
@@ -342,13 +358,6 @@ def tendency(
         0.25 * xp.maximum(cloud_mass, 0.0) / dt,
     )
 
-    _, cliquid, _ = thermal_state(
-        state[StateIndex.LOWER_AIR_ENERGY]
-        - vapor * (LATENT_HEAT_FUSION + LATENT_HEAT_VAPORIZATION),
-        cloud_mass,
-        p.clower + vapor * SPECIFIC_HEAT_VAPOR,
-        xp,
-    )
     liquid_fraction = cliquid / xp.maximum(cloud_mass, 1e-30)
     precip_enthalpy = liquid_fraction * (
         LATENT_HEAT_FUSION + SPECIFIC_HEAT_LIQUID * (tl - FREEZING_TEMP_K)
@@ -402,7 +411,7 @@ def tendency(
 
 
 def audit_values(
-    state: Any, p: ModelParameters, config: dict[str, Any], xp: Any = np
+    state: Any, p: ModelParameters, config: Mapping[str, Any], xp: Any = np
 ) -> tuple[Any, Any, Any, Any]:
     """Check finite values, temperature bounds, non-negative water, and vapor mass fraction."""
     temps, _, _ = temperatures(state, p, xp)
@@ -434,8 +443,9 @@ def audit_values(
 
 def inventories(state: FloatArray) -> dict[str, FloatArray]:
     """Compute equal-area global inventories of energy, total water, and external heating."""
+    energy_fields = state[list(ENERGY_STATE_INDICES)]
     return {
-        "energy": np.mean(np.sum(state[:5], axis=0), axis=-1),
+        "energy": np.mean(np.sum(energy_fields, axis=0), axis=-1),
         "water": np.mean(
             state[StateIndex.SURFACE_WATER]
             + state[StateIndex.COLUMN_VAPOR]
@@ -450,8 +460,8 @@ def verify_chunk(
     before: FloatArray,
     after: FloatArray,
     bad_stage_count: NDArray[np.int64],
-    config: dict[str, Any],
-    baseline: dict[str, FloatArray],
+    config: Mapping[str, Any],
+    baseline: Mapping[str, FloatArray],
     end_seconds: float,
     duration: float,
 ) -> ChunkAudit:
@@ -471,8 +481,7 @@ def verify_chunk(
         - (inv_after["external"] - inv_before["external"])
     )
     cumulative = np.abs(
-        (inv_after["energy"] - baseline["energy"])
-        - (inv_after["external"] - baseline["external"])
+        (inv_after["energy"] - baseline["energy"]) - (inv_after["external"] - baseline["external"])
     )
     tol = float(config["energy_tolerance_w_m2"])
     if np.any(interval > 1.0 + tol * duration) or np.any(cumulative > 1.0 + tol * end_seconds):
@@ -486,34 +495,35 @@ def verify_chunk(
 
 
 def step_ssprk2(
-    state: FloatArray,
-    seconds: float,
+    state: Any,
+    seconds: Any,
     p: ModelParameters,
-    config: dict[str, Any],
-    rad: FloatArray,
-) -> tuple[FloatArray, FloatArray, NDArray[np.bool_], FloatArray, FloatArray, FloatArray]:
-    """Advance one conservative SSPRK2 (Heun) timestep in pure NumPy."""
+    config: Mapping[str, Any],
+    rad: Any,
+    xp: Any = np,
+) -> tuple[Any, Any, Any, Any, Any, Any]:
+    """Advance one conservative SSPRK2 (Heun) timestep in NumPy or JAX."""
     dt = float(config["dt"])
-    k1, d1 = tendency(state, seconds, p, config, np, rad)
-    trial = snow_partition(state + dt * k1, p, np)
-    k2, d2 = tendency(trial, seconds + dt, p, config, np, rad)
-    nxt = snow_partition(0.5 * state + 0.5 * (trial + dt * k2), p, np)
-    a_ok, a_low, a_high, a_w = audit_values(trial, p, config, np)
-    b_ok, b_low, b_high, b_w = audit_values(nxt, p, config, np)
+    k1, d1 = tendency(state, seconds, p, config, xp, rad)
+    trial = snow_partition(state + dt * k1, p, xp)
+    k2, d2 = tendency(trial, seconds + dt, p, config, xp, rad)
+    nxt = snow_partition(0.5 * state + 0.5 * (trial + dt * k2), p, xp)
+    a_ok, a_low, a_high, a_w = audit_values(trial, p, config, xp)
+    b_ok, b_low, b_high, b_w = audit_values(nxt, p, config, xp)
     return (
         nxt,
         0.5 * (d1 + d2) * dt,
         a_ok & b_ok,
-        np.minimum(a_low, b_low),
-        np.maximum(a_high, b_high),
-        np.minimum(a_w, b_w),
+        xp.minimum(a_low, b_low),
+        xp.maximum(a_high, b_high),
+        xp.minimum(a_w, b_w),
     )
 
 
 def integrate_days(
     state: FloatArray,
     start_step: int,
-    config: dict[str, Any],
+    config: Mapping[str, Any],
     radiation: Callable[[FloatArray, float], FloatArray],
     *,
     days: int = 1,
@@ -521,7 +531,7 @@ def integrate_days(
     """Integrate *days* whole model days in pure NumPy using the supplied radiation callable."""
     p = build_parameters(config, np)
     n_members = state.shape[1]
-    nlat = config["nlat"]
+    nlat = int(config["nlat"])
     dt = int(config["dt"])
     substeps_per_rad = int(config["radiation_seconds"]) // dt
     total_steps = days * DAY_SECONDS // dt
@@ -539,7 +549,7 @@ def integrate_days(
         for inner in range(substeps_per_rad):
             step_seconds = (at + inner) * dt
             current, d_int, ok, s_low, s_high, s_w = step_ssprk2(
-                current, step_seconds, p, config, flux
+                current, step_seconds, p, config, flux, xp=np
             )
             diag_integral += d_int
             bad += (~ok).astype(np.int64)
@@ -552,7 +562,7 @@ def integrate_days(
 
 
 def compile_jax_chunk(
-    config: dict[str, Any],
+    config: Mapping[str, Any],
     *,
     days: int = 1,
     radiation: Callable[[FloatArray, float], FloatArray] | None = None,
@@ -565,26 +575,21 @@ def compile_jax_chunk(
 
     p = build_parameters(config, jnp)
     count = len(expand_members(config))
-    n_substeps = config["radiation_seconds"] // config["dt"]
-    diag_shape = (len(DIAGNOSTIC_NAMES), count, config["nlat"])
+    n_substeps = int(config["radiation_seconds"]) // int(config["dt"])
+    diag_shape = (len(DIAGNOSTIC_NAMES), count, int(config["nlat"]))
 
     def segment(state: Any, start_step: Any, rad: Any) -> tuple[Any, ...]:
         def step(carry: tuple[Any, ...], index: Any) -> tuple[tuple[Any, ...], None]:
             s, sums, bad, minimum, maximum, min_water = carry
             time_s = (start_step + index) * config["dt"]
-            k1, d1 = tendency(s, time_s, p, config, jnp, rad)
-            trial = snow_partition(s + config["dt"] * k1, p, jnp)
-            k2, d2 = tendency(trial, time_s + config["dt"], p, config, jnp, rad)
-            nxt = snow_partition(0.5 * s + 0.5 * (trial + config["dt"] * k2), p, jnp)
-            a = audit_values(trial, p, config, jnp)
-            b = audit_values(nxt, p, config, jnp)
+            nxt, d_int, ok, s_low, s_high, s_w = step_ssprk2(s, time_s, p, config, rad, xp=jnp)
             next_carry = (
                 nxt,
-                sums + 0.5 * (d1 + d2) * config["dt"],
-                bad + (~(a[0] & b[0])).astype(jnp.int64),
-                jnp.minimum(minimum, jnp.minimum(a[1], b[1])),
-                jnp.maximum(maximum, jnp.maximum(a[2], b[2])),
-                jnp.minimum(min_water, jnp.minimum(a[3], b[3])),
+                sums + d_int,
+                bad + (~ok).astype(jnp.int64),
+                jnp.minimum(minimum, s_low),
+                jnp.maximum(maximum, s_high),
+                jnp.minimum(min_water, s_w),
             )
             return next_carry, None
 
@@ -602,9 +607,9 @@ def compile_jax_chunk(
     compiled = (
         jax.jit(segment)
         .lower(
-            jax.ShapeDtypeStruct((N_STATE, count, config["nlat"]), jnp.float64),
+            jax.ShapeDtypeStruct((N_STATE, count, int(config["nlat"])), jnp.float64),
             jax.ShapeDtypeStruct((), jnp.int64),
-            jax.ShapeDtypeStruct((5, count, config["nlat"]), jnp.float64),
+            jax.ShapeDtypeStruct((N_FLUX, count, int(config["nlat"])), jnp.float64),
         )
         .compile()
     )
@@ -612,7 +617,7 @@ def compile_jax_chunk(
 
     def block(state: Any, start_step: int) -> tuple[Any, ...]:
         totals: list[Any] | None = None
-        for offset in range(0, days * DAY_SECONDS // config["dt"], n_substeps):
+        for offset in range(0, days * DAY_SECONDS // int(config["dt"]), n_substeps):
             at = int(start_step) + offset
             flux = rad_backend(
                 np.asarray(state, dtype=np.float64),

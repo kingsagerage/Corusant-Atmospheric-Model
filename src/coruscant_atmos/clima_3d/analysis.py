@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +85,7 @@ def century_progress(case: Path | str) -> dict[str, Any]:
 
 
 def duration_weighted_annual_means(
-    cfg: dict[str, Any],
+    cfg: Mapping[str, Any],
     records_list: list[dict[str, Any]],
     *,
     spinup_years: int = 0,
@@ -98,15 +99,19 @@ def duration_weighted_annual_means(
         [float(r["stats"]["segment_mean_surface_temperature_k"]) for r in records_list],
         dtype=np.float64,
     )
-    water_air = np.array([float(r["stats"]["water_air_kg"]) for r in records_list], dtype=np.float64)
+    water_air = np.array(
+        [float(r["stats"]["water_air_kg"]) for r in records_list], dtype=np.float64
+    )
     ice = np.array([float(r["stats"]["surface_ice_kg"]) for r in records_list], dtype=np.float64)
 
     eligible: list[dict[str, float]] = []
-    n_years = int(math.floor((float(ends[-1]) + 1e-6) / year_sec))
+    n_years = math.floor((float(ends[-1]) + 1e-6) / year_sec)
     for i in range(n_years):
         if i < spinup_years:
             continue
-        weights = np.maximum(0.0, np.minimum(ends, (i + 1) * year_sec) - np.maximum(starts, i * year_sec))
+        weights = np.maximum(
+            0.0, np.minimum(ends, (i + 1) * year_sec) - np.maximum(starts, i * year_sec)
+        )
         if not math.isclose(float(weights.sum()), year_sec, rel_tol=0.0, abs_tol=1e-6):
             continue
         eligible.append(
@@ -118,5 +123,7 @@ def duration_weighted_annual_means(
             }
         )
     if not eligible:
-        raise ValueError("No full post-spin-up model years. Short smoke runs cannot establish climate.")
+        raise ValueError(
+            "No full post-spin-up model years. Short smoke runs cannot establish climate."
+        )
     return eligible

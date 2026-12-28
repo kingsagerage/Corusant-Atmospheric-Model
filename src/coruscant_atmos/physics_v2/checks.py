@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from coruscant_atmos.constants import STEFAN_BOLTZMANN
+from coruscant_atmos.constants import STEFAN_BOLTZMANN, FluxIndex
 from coruscant_atmos.io_utils import json_digest, sealed_read, sealed_save
 from coruscant_atmos.physics_v2.archive import physics_source_digest
 from coruscant_atmos.physics_v2.radiation import SpectralRadiation
@@ -16,12 +17,12 @@ from coruscant_atmos.physics_v2.radiation import SpectralRadiation
 FloatArray = NDArray[np.float64]
 
 
-def qualify_physics(root: Path | str, config: dict[str, Any]) -> dict[str, Any]:
+def qualify_physics(root: Path | str, config: Mapping[str, Any]) -> dict[str, Any]:
     """Run analytical blackbody, isothermal, reflection, and directional RRTMG checks."""
     key = json_digest(
         {
             "source": physics_source_digest(),
-            "config": config,
+            "config": dict(config),
             "protocol": "rrtmg_explicit_interfaces_v4",
         }
     )
@@ -79,7 +80,9 @@ def qualify_physics(root: Path | str, config: dict[str, Any]) -> dict[str, Any]:
     reflected_expected = 0.6 * blackbody + 0.4 * float(
         reflecting["downwelling_longwave_flux_in_air"][0, 0]
     )
-    reflection_error = abs(float(reflecting["upwelling_longwave_flux_in_air"][0, 0]) - reflected_expected)
+    reflection_error = abs(
+        float(reflecting["upwelling_longwave_flux_in_air"][0, 0]) - reflected_expected
+    )
 
     clear = rad.solve(_column(), _one(340.25))[:, 0]
     wet = rad.solve(_column(vapor=30.0), _one(340.25))[:, 0]
@@ -106,7 +109,7 @@ def qualify_physics(root: Path | str, config: dict[str, Any]) -> dict[str, Any]:
 
     solar = np.full(3, 340.25, dtype=np.float64)
     coarse = rad.solve(_grid_columns(rad), solar)
-    finer = SpectralRadiation({**config, "radiation_levels": 2 * config["radiation_levels"]})
+    finer = SpectralRadiation({**config, "radiation_levels": 2 * int(config["radiation_levels"])})
     fine = finer.solve(_grid_columns(finer), solar)
     thin = SpectralRadiation(config)
     thin.interface_cap_pa = rad.interface_cap_pa / 2.0
@@ -115,18 +118,22 @@ def qualify_physics(root: Path | str, config: dict[str, Any]) -> dict[str, Any]:
     grid_error = float(np.max(np.abs(coarse - fine)))
     cap_error = float(np.max(np.abs(coarse - thin_flux)))
 
+    olr_idx = FluxIndex.OUTGOING_LONGWAVE
+    asr_idx = FluxIndex.ABSORBED_SOLAR
     checks: dict[str, bool] = {
         "surface_blackbody": abs(blackbody - expected_blackbody) < 0.1,
         "isothermal_blackbody": isothermal_error < 0.1,
         "surface_emission_and_reflection": reflection_error < 1e-5,
         "fixed_column_vertical_refinement": grid_error < 2.0,
         "interface_cap_refinement": cap_error < 0.01,
-        "water_vapor_reduces_clear_sky_olr": bool(wet[3] < clear[3]),
-        "co2_reduces_clear_sky_olr": bool(co2_hi[3] < clear[3]),
-        "condensate_reflects_sunlight": bool(cloudy[4] < clear[4]),
-        "brighter_surface_reduces_absorption": bool(bright[4] < clear[4]),
-        "no_solar_energy_at_night": bool(abs(night[4]) < 1e-10),
-        "clear_column_broad_sanity_range": bool(100.0 < clear[3] < 400.0 and 100.0 < clear[4] < 340.25),
+        "water_vapor_reduces_clear_sky_olr": bool(wet[olr_idx] < clear[olr_idx]),
+        "co2_reduces_clear_sky_olr": bool(co2_hi[olr_idx] < clear[olr_idx]),
+        "condensate_reflects_sunlight": bool(cloudy[asr_idx] < clear[asr_idx]),
+        "brighter_surface_reduces_absorption": bool(bright[asr_idx] < clear[asr_idx]),
+        "no_solar_energy_at_night": bool(abs(night[asr_idx]) < 1e-10),
+        "clear_column_broad_sanity_range": bool(
+            100.0 < clear[olr_idx] < 400.0 and 100.0 < clear[asr_idx] < 340.25
+        ),
     }
 
     report: dict[str, Any] = {

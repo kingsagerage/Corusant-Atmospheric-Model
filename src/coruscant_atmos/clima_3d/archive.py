@@ -16,7 +16,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from coruscant_atmos.clima_3d.config import MODEL_COMMIT, fingerprint, validate_config
+from coruscant_atmos.clima_3d.config import (
+    MODEL_COMMIT,
+    Clima3DConfig,
+    fingerprint,
+    validate_config,
+)
 from coruscant_atmos.constants import DAY_SECONDS
 from coruscant_atmos.io_utils import (
     atomic_write_json,
@@ -43,9 +48,9 @@ class GpuInfo:
         return asdict(self)
 
 
-def benchmark_config(config: dict[str, Any], segment_seconds: int = 3600) -> dict[str, Any]:
+def benchmark_config(config: Mapping[str, Any], segment_seconds: int = 3600) -> Clima3DConfig:
     """Derive a two-segment benchmark configuration from *config*."""
-    cfg = deepcopy(config)
+    cfg: dict[str, Any] = deepcopy(dict(config))
     cfg["run"].update(
         years=2 * segment_seconds / (cfg["planet"]["year_days"] * DAY_SECONDS),
         segment_seconds=segment_seconds,
@@ -57,7 +62,7 @@ def benchmark_config(config: dict[str, Any], segment_seconds: int = 3600) -> dic
     return validate_config(cfg)
 
 
-def benchmark_case_name(config: dict[str, Any], case_name: str) -> str:
+def benchmark_case_name(config: Mapping[str, Any], case_name: str) -> str:
     """Return the deterministic benchmark case directory name."""
     return f"{case_name}_benchmark_{fingerprint(benchmark_config(config))[:10]}"
 
@@ -77,9 +82,7 @@ def gpu_inventory(env: Mapping[str, str] | None = None) -> GpuInfo:
             timeout=15,
         )
     except (OSError, subprocess.SubprocessError) as error:
-        raise RuntimeError(
-            "Cannot inspect the GPU. Select a GPU runtime and rerun."
-        ) from error
+        raise RuntimeError("Cannot inspect the GPU. Select a GPU runtime and rerun.") from error
 
     rows: list[GpuInfo] = []
     for row in csv.reader(io.StringIO(raw)):
@@ -120,7 +123,7 @@ def gpu_inventory(env: Mapping[str, str] | None = None) -> GpuInfo:
 
 
 def gpu_preflight(
-    config: dict[str, Any],
+    config: Mapping[str, Any],
     *,
     report_dir: Path | str | None = None,
     env: Mapping[str, str] | None = None,
@@ -165,7 +168,7 @@ def error_excerpt(path: Path | str, *, max_lines: int = 12, width: int = 700) ->
                 selected.append(compact)
                 if len(selected) >= max_lines:
                     break
-            tail = (tail + [compact])[-max_lines:]
+            tail = [*tail, compact][-max_lines:]
     return "\n".join(selected or tail)
 
 
@@ -191,7 +194,7 @@ class ClimaAtmosArchive:
     def __init__(
         self,
         root: Path | str,
-        config: dict[str, Any],
+        config: Mapping[str, Any],
         *,
         source_digest_value: str = "coruscant-clima-3d-package",
     ) -> None:
@@ -232,12 +235,10 @@ class ClimaAtmosArchive:
             pointer = read_json(self.root / "latest.json")
             return dict(read_json(safe_child(self.root, pointer["record"])))
         if endpoint != current + seg_len:
-            raise ValueError(
-                f"Expected next endpoint {current + seg_len}, got {endpoint}"
-            )
+            raise ValueError(f"Expected next endpoint {current + seg_len}, got {endpoint}")
 
         year_sec = self.config["planet"]["year_days"] * DAY_SECONDS
-        year_idx = int(math.floor((endpoint - 1) / year_sec)) + 1
+        year_idx = math.floor((endpoint - 1) / year_sec) + 1
         stem = f"{endpoint:012d}"
 
         ckpt_src = seg / ready["checkpoint"]
@@ -252,7 +253,11 @@ class ClimaAtmosArchive:
         try:
             with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
                 for item in sorted(seg.iterdir()):
-                    if item.is_file() and item.name != ready["checkpoint"] and item.name != "ARCHIVED":
+                    if (
+                        item.is_file()
+                        and item.name != ready["checkpoint"]
+                        and item.name != "ARCHIVED"
+                    ):
                         zf.write(item, item.name)
                         archived_files.append(item.name)
             os.replace(tmp_zip, data_path)
@@ -295,7 +300,7 @@ class ClimaAtmosArchive:
         seen_years: set[int] = set()
         for ckpt in ckpts:
             sec = int(ckpt.stem)
-            anniversary = int(math.floor(sec / year_sec))
+            anniversary = math.floor(sec / year_sec)
             if anniversary >= 1 and anniversary not in seen_years:
                 seen_years.add(anniversary)
                 keep.add(ckpt)

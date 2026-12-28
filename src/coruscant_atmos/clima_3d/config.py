@@ -5,14 +5,114 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from coruscant_atmos.constants import DAY_SECONDS
 
 MODEL_COMMIT: str = "352fe9846d309c55ff3183f2fab76a3df2a8c62c"
 JULIA_VERSION: str = "1.11.8"
 LINUX_JULIA_SHA256: str = "26ad9031b0c9857cde8c89aced86990d1842a551940bfb275e8372108e57cc50"
+
+
+class PlanetConfig(TypedDict):
+    """Planetary geometry, orbit, and initial atmosphere parameters."""
+
+    radius_m: float
+    gravity_m_s2: float
+    rotation_seconds: float
+    year_days: float
+    obliquity_degrees: float
+    eccentricity: float
+    solar_constant_w_m2: float
+    pressure_pa: float
+    co2_ppm: float
+    initial_air_temperature_k: float
+    initial_upper_temperature_k: float
+    initial_specific_humidity: float
+
+
+class UrbanConfig(TypedDict):
+    """Urban canopy thermal, radiative, and hydrological parameters."""
+
+    name: str
+    material_albedo: float
+    roof_fraction: float
+    building_height_m: float
+    canyon_width_m: float
+    capacity_skin: float
+    capacity_middle: float
+    capacity_deep: float
+    conductance_skin: float
+    conductance_deep: float
+    waste_heat: float
+    evaporation_efficiency: float
+    initial_temperature: float
+    initial_water_kg_m2: float
+    water_scale_kg_m2: float
+    roughness_height_fraction: float
+    roughness_scalar_m: float
+    ice_albedo: float
+    ice_cover_scale_kg_m2: float
+    longwave_emissivity: float
+
+
+class NumericsConfig(TypedDict):
+    """3D spectral-element grid and timestepping settings."""
+
+    h_elem: int
+    levels: int
+    dt_seconds: int
+    radiation_seconds: int
+    top_m: float
+    bottom_layer_m: float
+    precision: str
+
+
+class RunConfig(TypedDict, total=False):
+    """Execution cadence, session budget, and optional resume state."""
+
+    years: float
+    segment_seconds: int
+    session_hours: float
+    require_gpu: bool
+    start_seconds: int
+    wait_for_archive: bool
+    restart_file: str
+    baseline: dict[str, Any]
+
+
+class OutputConfig(TypedDict):
+    """Remapped diagnostic grid and volume snapshot interval."""
+
+    nlon: int
+    nlat: int
+    volume_snapshot_days: int
+
+
+class ChecksConfig(TypedDict):
+    """Conservation tolerances enforced on every 3D segment."""
+
+    water_relative_tolerance: float
+    dry_air_relative_tolerance: float
+    dry_water_absolute_tolerance_kg_m2: float
+    energy_tolerance_w_m2: float
+
+
+class Clima3DConfig(TypedDict):
+    """Top-level configuration schema for 3D ClimaAtmos UrbanPlanet runs."""
+
+    schema: str
+    model_commit: str
+    member: int
+    planet: PlanetConfig
+    urban: UrbanConfig
+    numerics: NumericsConfig
+    run: RunConfig
+    output: OutputConfig
+    checks: ChecksConfig
+
 
 SURFACES: dict[str, dict[str, float]] = {
     "low_density_residential": {
@@ -96,10 +196,10 @@ def default_config(
     surface: str = "high_density_residential",
     profile: str = "climate",
     member: int = 0,
-) -> dict[str, Any]:
+) -> Clima3DConfig:
     """Create a validated default 3D ClimaAtmos UrbanPlanet configuration."""
-    urban: dict[str, Any] = deepcopy(SURFACES[surface])
-    urban.update(
+    urban_raw: dict[str, Any] = deepcopy(SURFACES[surface])
+    urban_raw.update(
         name=surface,
         initial_temperature=295.0,
         initial_water_kg_m2=500.0,
@@ -110,6 +210,7 @@ def default_config(
         ice_cover_scale_kg_m2=10.0,
         longwave_emissivity=0.95,
     )
+    numerics_raw: dict[str, Any] = {**deepcopy(PROFILES[profile]), "precision": "float64"}
     return {
         "schema": "coruscant-clima-v2",
         "model_commit": MODEL_COMMIT,
@@ -128,8 +229,8 @@ def default_config(
             "initial_upper_temperature_k": 210.0,
             "initial_specific_humidity": 2e-6,
         },
-        "urban": urban,
-        "numerics": {**deepcopy(PROFILES[profile]), "precision": "float64"},
+        "urban": cast(UrbanConfig, urban_raw),
+        "numerics": cast(NumericsConfig, numerics_raw),
         "run": {
             "years": 100,
             "segment_seconds": DAY_SECONDS,
@@ -152,7 +253,7 @@ def notebook_config(
     surface: str = "high_density_residential",
     profile: str = "colab",
     member: int = 0,
-) -> dict[str, Any]:
+) -> Clima3DConfig:
     """Create a 3D notebook configuration, supporting the 63-layer ~256 km ``colab`` profile."""
     cfg = default_config(
         surface=surface,
@@ -164,7 +265,7 @@ def notebook_config(
     return validate_config(cfg)
 
 
-def validate_config(config: dict[str, Any]) -> dict[str, Any]:
+def validate_config(config: Mapping[str, Any]) -> Clima3DConfig:
     """Validate physical, numerical, calendar, and boundary-layer bounds for 3D ClimaAtmos."""
 
     def _positive(val: Any, label: str) -> None:
@@ -256,10 +357,10 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Snapshot cadence must align with segment boundaries")
     for k, v in config["checks"].items():
         _positive(v, k)
-    return config
+    return cast(Clima3DConfig, dict(config))
 
 
-def scientific_payload(config: dict[str, Any]) -> dict[str, Any]:
+def scientific_payload(config: Mapping[str, Any]) -> dict[str, Any]:
     """Return only the scientific parameters that govern run identity."""
     keys = ("schema", "model_commit", "member", "planet", "urban", "numerics", "output", "checks")
     payload = {k: deepcopy(config[k]) for k in keys}
@@ -268,14 +369,16 @@ def scientific_payload(config: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def fingerprint(config: dict[str, Any]) -> str:
+def fingerprint(config: Mapping[str, Any]) -> str:
     """Compute the SHA-256 scientific fingerprint of a validated 3D configuration."""
     validate_config(config)
-    encoded = json.dumps(scientific_payload(config), sort_keys=True, allow_nan=False).encode("utf-8")
+    encoded = json.dumps(scientific_payload(config), sort_keys=True, allow_nan=False).encode(
+        "utf-8"
+    )
     return hashlib.sha256(encoded).hexdigest()
 
 
-def resource_estimate(config: dict[str, Any]) -> dict[str, Any]:
+def resource_estimate(config: Mapping[str, Any]) -> dict[str, Any]:
     """Estimate horizontal spacing, node counts, output volume, and planetary waste power."""
     validate_config(config)
     p, n, r = config["planet"], config["numerics"], config["run"]
@@ -301,16 +404,29 @@ def resource_estimate(config: dict[str, Any]) -> dict[str, Any]:
         "model_days": days,
         "time_steps": round(days * DAY_SECONDS / n["dt_seconds"]),
         "two_dimensional_output_gb": (
-            days * DAY_SECONDS / r["segment_seconds"] * 13 * config["output"]["nlon"] * config["output"]["nlat"] * 8 / 1e9
+            days
+            * DAY_SECONDS
+            / r["segment_seconds"]
+            * 13
+            * config["output"]["nlon"]
+            * config["output"]["nlat"]
+            * 8
+            / 1e9
         ),
         "volume_snapshot_output_gb": (
-            snapshots * 5 * config["output"]["nlon"] * config["output"]["nlat"] * n["levels"] * 8 / 1e9
+            snapshots
+            * 5
+            * config["output"]["nlon"]
+            * config["output"]["nlat"]
+            * n["levels"]
+            * 8
+            / 1e9
         ),
         "globally_deposited_power_w": area * config["urban"]["waste_heat"],
     }
 
 
-def planning_estimate(config: dict[str, Any]) -> dict[str, Any]:
+def planning_estimate(config: Mapping[str, Any]) -> dict[str, Any]:
     """Return resource estimates excluding the non-calibrated 200-field memory illustration."""
     return {
         k: v

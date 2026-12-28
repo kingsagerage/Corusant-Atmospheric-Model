@@ -6,17 +6,19 @@ from coruscant_atmos.constants import (
     DIAGNOSTIC_UNITS,
     YEAR_DAYS,
     DiagnosticIndex,
+    FluxIndex,
     StateIndex,
 )
 
 __version__ = "2.0.0"
 
 __all__ = [
-    "__version__",
     "DAY_SECONDS",
-    "YEAR_DAYS",
-    "StateIndex",
-    "DiagnosticIndex",
     "DIAGNOSTIC_NAMES",
     "DIAGNOSTIC_UNITS",
+    "YEAR_DAYS",
+    "DiagnosticIndex",
+    "FluxIndex",
+    "StateIndex",
+    "__version__",
 ]

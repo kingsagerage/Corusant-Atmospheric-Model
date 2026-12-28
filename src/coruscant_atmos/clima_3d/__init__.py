@@ -1,5 +1,10 @@
 """3D ClimaAtmos UrbanPlanet configuration, archive, GPU preflight, and analysis tools."""
 
+from coruscant_atmos.clima_3d.analysis import (
+    century_progress,
+    duration_weighted_annual_means,
+    read_verified_records,
+)
 from coruscant_atmos.clima_3d.archive import (
     ClimaAtmosArchive,
     GpuInfo,
@@ -16,6 +21,7 @@ from coruscant_atmos.clima_3d.config import (
     MODEL_COMMIT,
     PROFILES,
     SURFACES,
+    Clima3DConfig,
     default_config,
     fingerprint,
     grid_options,
@@ -27,25 +33,29 @@ from coruscant_atmos.clima_3d.config import (
 )
 
 __all__ = [
-    "MODEL_COMMIT",
     "JULIA_VERSION",
     "LINUX_JULIA_SHA256",
-    "SURFACES",
+    "MODEL_COMMIT",
     "PROFILES",
-    "default_config",
-    "notebook_config",
-    "validate_config",
-    "scientific_payload",
-    "fingerprint",
-    "resource_estimate",
-    "planning_estimate",
-    "grid_options",
-    "GpuInfo",
+    "SURFACES",
+    "Clima3DConfig",
     "ClimaAtmosArchive",
-    "benchmark_config",
+    "GpuInfo",
     "benchmark_case_name",
+    "benchmark_config",
+    "century_progress",
+    "default_config",
+    "duration_weighted_annual_means",
+    "error_excerpt",
+    "fingerprint",
     "gpu_inventory",
     "gpu_preflight",
-    "error_excerpt",
+    "grid_options",
+    "notebook_config",
+    "planning_estimate",
     "prune_committed_scratch",
+    "read_verified_records",
+    "resource_estimate",
+    "scientific_payload",
+    "validate_config",
 ]

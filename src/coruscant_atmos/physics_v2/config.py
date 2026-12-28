@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from coruscant_atmos.constants import DAY_SECONDS, SPECIFIC_HEAT_DRY_AIR, YEAR_DAYS
 
@@ -176,15 +177,67 @@ class ScenarioMember:
         return asdict(self)
 
 
+class PhysicsV2Config(TypedDict):
+    """Typed schema for the Physics V2 RRTMG configuration dictionary."""
+
+    model: str
+    years: int
+    nlat: int
+    dt: int
+    year_days: int
+    solar_constant: float
+    obliquity: float
+    pressure: float
+    gravity: float
+    co2_ppm: float
+    initial_surface_temperature: float
+    initial_lower_temperature: float
+    initial_upper_temperature: float
+    initial_vapor: float
+    radiation_seconds: int
+    radiation_levels: int
+    condensation_seconds: float
+    cloud_rain_seconds: float
+    cloud_cover_water: float
+    cloud_droplet_radius_um: float
+    cloud_ice_radius_um: float
+    reservoir_exposed_fraction: float
+    bare_ice_albedo: float
+    snow_albedo_cold: float
+    snow_albedo_melting: float
+    snow_cover_mass: float
+    methane_ppm: float
+    nitrous_oxide_ppm: float
+    oxygen_mole_fraction: float
+    surface_emissivity: float
+    ice_cover_mass: float
+    water_availability_mass: float
+    heat_diffusivity: float
+    upper_transport_fraction: float
+    moisture_transport_fraction: float
+    sensible_exchange: float
+    convection_exchange: float
+    convection_temperature_gap: float
+    lower_air_mass_fraction: float
+    evaporation_days: float
+    surfaces: list[str]
+    variants: list[str]
+    temperature_min: float
+    temperature_max: float
+    maximum_vapor_mass_fraction: float
+    water_tolerance: float
+    energy_tolerance_w_m2: float
+
+
 def default_config(
     *,
     years: int = 100,
     nlat: int = 72,
     dt: int = 900,
     radiation_levels: int = 24,
-    surfaces: list[str] | None = None,
-    variants: list[str] | None = None,
-) -> dict[str, Any]:
+    surfaces: Sequence[str] | None = None,
+    variants: Sequence[str] | None = None,
+) -> PhysicsV2Config:
     """Build the default Physics V2 configuration dictionary."""
     return {
         "model": MODEL_ID,
@@ -237,12 +290,12 @@ def default_config(
     }
 
 
-def production_config() -> dict[str, Any]:
+def production_config() -> PhysicsV2Config:
     """Return the auto-refined production configuration used for the completed V2 century."""
     return default_config(years=100, nlat=144, dt=450, radiation_levels=48)
 
 
-def expand_members(config: dict[str, Any]) -> list[ScenarioMember]:
+def expand_members(config: Mapping[str, Any]) -> list[ScenarioMember]:
     """Expand a Physics V2 configuration into ordered (surface, variant, control/heated) members."""
     rows: list[ScenarioMember] = []
     for surface_name in config["surfaces"]:
@@ -281,7 +334,7 @@ def expand_members(config: dict[str, Any]) -> list[ScenarioMember]:
     return rows
 
 
-def validate_config(config: dict[str, Any]) -> dict[str, Any]:
+def validate_config(config: Mapping[str, Any]) -> PhysicsV2Config:
     """Validate all physical, numerical, and CFL stability bounds for Physics V2."""
     if any(k in config for k in _DISALLOWED_V1_GREY_KEYS):
         raise ValueError("V1 grey-radiation options are not valid for Physics V2 RRTMG")
@@ -362,8 +415,12 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     # Explicit finite-volume diffusive transport CFL stability gate
     ca = SPECIFIC_HEAT_DRY_AIR * config["pressure"] / config["gravity"]
     dx = 2.0 / config["nlat"]
-    largest_diff = max(m.transport_scale for m in expand_members(config)) * config["heat_diffusivity"]
-    lower_cfl = 2.0 * config["dt"] * largest_diff / (ca * config["lower_air_mass_fraction"] * dx * dx)
+    largest_diff = (
+        max(m.transport_scale for m in expand_members(config)) * config["heat_diffusivity"]
+    )
+    lower_cfl = (
+        2.0 * config["dt"] * largest_diff / (ca * config["lower_air_mass_fraction"] * dx * dx)
+    )
     upper_cfl = (
         2.0
         * config["dt"]
@@ -379,16 +436,20 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
 
     if not 100 <= config["temperature_min"] < config["temperature_max"] <= 450:
         raise ValueError("Invalid temperature review bounds")
-    for key in ("initial_surface_temperature", "initial_lower_temperature", "initial_upper_temperature"):
+    for key in (
+        "initial_surface_temperature",
+        "initial_lower_temperature",
+        "initial_upper_temperature",
+    ):
         if not config["temperature_min"] < config[key] < config["temperature_max"]:
             raise ValueError(f"Initial temperature {key} outside review bounds")
 
-    return config
+    return cast(PhysicsV2Config, dict(config))
 
 
-def refinement_configs(config: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def refinement_configs(config: Mapping[str, Any]) -> list[tuple[str, PhysicsV2Config]]:
     """Generate the five 2-year numerical refinement experiments for qualification."""
-    base = deepcopy(config)
+    base: dict[str, Any] = deepcopy(dict(config))
     base.update(years=2, variants=["central"])
     half_dt = deepcopy(base)
     half_dt["dt"] //= 2

@@ -31,7 +31,7 @@ def test_canonical_json_and_digest_are_order_independent() -> None:
 
 
 def test_canonical_json_rejects_nan() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Out of range float values"):
         canonical_json({"bad": float("nan")})
 
 

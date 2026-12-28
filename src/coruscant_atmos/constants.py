@@ -41,6 +41,27 @@ class StateIndex(IntEnum):
 
 N_STATE: int = len(StateIndex)
 
+ENERGY_STATE_INDICES: tuple[StateIndex, ...] = (
+    StateIndex.SURFACE_ENTHALPY,
+    StateIndex.MIDDLE_ENTHALPY,
+    StateIndex.DEEP_ENTHALPY,
+    StateIndex.LOWER_AIR_ENERGY,
+    StateIndex.UPPER_AIR_ENERGY,
+)
+
+
+class FluxIndex(IntEnum):
+    """Indices along axis 0 of the 5-field radiative flux tensor (W m^-2)."""
+
+    SURFACE_NET = 0  # rs: net downward SW + LW flux at surface
+    LOWER_AIR_NET = 1  # rl: net radiative convergence in lower atmospheric layer
+    UPPER_AIR_NET = 2  # ru: net radiative convergence in upper atmospheric layer
+    OUTGOING_LONGWAVE = 3  # olr: net upward LW flux at TOA
+    ABSORBED_SOLAR = 4  # asr: net downward SW flux at TOA
+
+
+N_FLUX: int = len(FluxIndex)
+
 
 class DiagnosticIndex(IntEnum):
     """Indices along axis 0 of the 17-field Physics V2 diagnostic tensor."""

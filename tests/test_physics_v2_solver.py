@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import pytest
 
 from coruscant_atmos.constants import DAY_SECONDS, FREEZING_TEMP_K, LATENT_HEAT_FUSION, StateIndex
+from coruscant_atmos.physics_v2.config import PhysicsV2Config
 from coruscant_atmos.physics_v2.radiation import GreyRadiation
 from coruscant_atmos.physics_v2.solver import (
     build_parameters,
@@ -57,16 +56,18 @@ def test_clausius_clapeyron_is_strictly_increasing_with_temperature() -> None:
     assert np.all(qsat > 0.0)
 
 
-def test_daily_insolation_normalizes_to_s0_over_4(fast_v2_config: dict[str, Any]) -> None:
+def test_daily_insolation_normalizes_to_s0_over_4(fast_v2_config: PhysicsV2Config) -> None:
     params = build_parameters(fast_v2_config)
     for day in (0, 45, 90, 180, 270):
         sun = daily_insolation(params.x, day * DAY_SECONDS, fast_v2_config)
-        assert float(np.mean(sun)) == pytest.approx(fast_v2_config["solar_constant"] / 4.0, rel=1e-12)
+        assert float(np.mean(sun)) == pytest.approx(
+            fast_v2_config["solar_constant"] / 4.0, rel=1e-12
+        )
         assert np.all(sun >= 0.0)
 
 
 def test_surface_albedo_separates_reservoir_ice_from_snow_cover(
-    fast_v2_config: dict[str, Any],
+    fast_v2_config: PhysicsV2Config,
 ) -> None:
     params = build_parameters(fast_v2_config)
     state = initial_state(fast_v2_config)
@@ -93,7 +94,7 @@ def test_surface_albedo_separates_reservoir_ice_from_snow_cover(
 
 
 def test_snow_partition_clamps_optical_snow_to_physical_ice(
-    fast_v2_config: dict[str, Any],
+    fast_v2_config: PhysicsV2Config,
 ) -> None:
     params = build_parameters(fast_v2_config)
     state = initial_state(fast_v2_config)
@@ -103,7 +104,7 @@ def test_snow_partition_clamps_optical_snow_to_physical_ice(
 
 
 def test_grey_radiation_satisfies_exact_toa_surface_flux_closure(
-    fast_v2_config: dict[str, Any],
+    fast_v2_config: PhysicsV2Config,
 ) -> None:
     state = initial_state(fast_v2_config)
     rad = GreyRadiation(fast_v2_config)
@@ -113,7 +114,7 @@ def test_grey_radiation_satisfies_exact_toa_surface_flux_closure(
 
 
 def test_multiday_ssprk2_integration_conserves_energy_and_water_to_machine_precision(
-    fast_v2_config: dict[str, Any],
+    fast_v2_config: PhysicsV2Config,
 ) -> None:
     state = initial_state(fast_v2_config)
     baseline = inventories(state)
